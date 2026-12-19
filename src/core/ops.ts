@@ -1,13 +1,23 @@
 /**
- * src/core/ops.ts
- *
- * Op definitions, FakeSdk, and default op implementations for the spike.
+ * src/core/ops.ts — Op definitions, FakeSdk, ContactAddData, default impls.
  */
 
-import { defineOp, defineIntent, KitEngine } from './engine';
+import { defineOp, defineIntent, KitEngine, EmOp } from './engine';
 
 // ---------------------------------------------------------------------------
-// Fake SDK (stands in for real Easemob SDK — never imported in production)
+// Typed flow data
+// ---------------------------------------------------------------------------
+
+export interface ContactAddData {
+  userId: string;
+  groupId?: string;
+  reason?: string;
+  requestId?: string;
+  extra?: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------
+// FakeSdk
 // ---------------------------------------------------------------------------
 
 export interface FakeSdkCall {
@@ -18,8 +28,10 @@ export interface FakeSdkCall {
 export const FakeSdk = {
   calls: [] as FakeSdkCall[],
   nextId: 1,
+  shouldFail: false,
 
   async sendFriendRequest(userId: string, reason?: string): Promise<string> {
+    if (FakeSdk.shouldFail) throw new Error('FakeSdk: simulated failure');
     FakeSdk.calls.push({ userId, reason });
     return `req-${FakeSdk.nextId++}`;
   },
@@ -27,6 +39,7 @@ export const FakeSdk = {
   reset() {
     FakeSdk.calls = [];
     FakeSdk.nextId = 1;
+    FakeSdk.shouldFail = false;
   },
 };
 
@@ -48,7 +61,7 @@ export const groupMemberTap = defineIntent<{ groupId: string; userId: string }>(
 );
 
 // ---------------------------------------------------------------------------
-// Register default implementations on a kit engine
+// Register default op implementations on a kit engine
 // ---------------------------------------------------------------------------
 
 export function registerDefaultOps(kit: KitEngine): void {

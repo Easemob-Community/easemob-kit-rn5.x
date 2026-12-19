@@ -1,9 +1,11 @@
 /**
  * src/pages/RequestComposePage.tsx
  *
- * Minimal step page: text input + "发送" button.
- * Calls onReasonChange on every keystroke so ctx.data.reason is preserved
- * when hardware back is pressed (T3 back-restore).
+ * Page only: receives initialReason as prop (read from session by the step/screen),
+ * reports each draft change via onReasonChange (which the adapter writes
+ * back to the session via kit.updateSessionData).
+ * Returns the confirmed reason via onComplete.
+ * Does NOT touch session or ctx directly.
  */
 
 import React, { useState } from 'react';

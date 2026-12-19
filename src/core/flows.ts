@@ -1,62 +1,57 @@
 /**
- * src/core/flows.ts
+ * src/core/flows.ts — EmFlow definitions and step library for the spike.
  *
- * Built-in flow definitions and step library for the spike.
+ * Page/step separation:
+ *   - Pages only receive typed input and return typed output.
+ *   - Steps map ctx.data to page params, await page result, write result
+ *     back to ctx.data.
+ *   - Draft writes (onReasonChange) go through kit.updateSessionData so
+ *     the page touches the session via sessionId, not ctx directly.
+ *     (The alternative—injecting onDraftChange as a callback—is discussed
+ *     in the report: it works for the built-in adapter but function params
+ *     can't be passed through react-navigation route params, so the
+ *     sessionId approach is used for adapter uniformity.)
  */
 
-import React from 'react';
-import { Flow, KitEngine, StepResult } from './engine';
-import { contactSendRequest, groupMemberTap } from './ops';
-import UserProfilePage from '../pages/UserProfilePage';
-import RequestComposePage from '../pages/RequestComposePage';
+import { EmFlow, EmStep, FlowContext, KitEngine, StepResult } from './engine';
+import { ContactAddData, contactSendRequest, groupMemberTap } from './ops';
 
 // ---------------------------------------------------------------------------
-// Step library (available but not all enabled by default)
+// Step library (available but not all in the default flow)
 // ---------------------------------------------------------------------------
 
-/**
- * userProfile step: shows userId, button "加好友" → ok.
- * Not in the default flow; host can insertBefore('send', userProfileStep).
- */
-export function makeUserProfileStep(kit: KitEngine) {
+export function makeUserProfileStep(kit: KitEngine): EmStep<ContactAddData> {
   return {
     id: 'userProfile',
-    run: async (ctx: { data: Record<string, unknown> }) => {
-      return kit.presentForResult<void>((complete, goBack) =>
-        React.createElement(UserProfilePage, {
-          userId: ctx.data.userId as string,
-          onComplete: complete,
-          onBack: goBack,
-        })
+    async run(ctx: FlowContext<ContactAddData>) {
+      // Page receives: userId (read-only display)
+      // Page returns: void (user clicked "add friend")
+      const result = await kit.presentPage<void>(
+        'userProfile',
+        { userId: ctx.data.userId },
+        ctx.sessionId,
       );
+      return result.type === 'ok' ? StepResult.ok(undefined) : StepResult.back();
     },
   };
 }
 
-/**
- * requestCompose step: text input, initial value from ctx.data.reason.
- * Saves current input back to ctx.data.reason on every change (for T3 back-restore).
- * Not in the default flow; host can insertBefore('send', requestComposeStep).
- */
-export function makeRequestComposeStep(kit: KitEngine) {
+export function makeRequestComposeStep(kit: KitEngine): EmStep<ContactAddData> {
   return {
     id: 'requestCompose',
-    run: async (ctx: { data: Record<string, unknown> }) => {
-      const result = await kit.presentForResult<string>((complete, goBack) =>
-        React.createElement(RequestComposePage, {
-          initialReason: (ctx.data.reason as string | undefined) ?? '',
-          onComplete: (reason: string) => {
-            ctx.data.reason = reason;
-            complete(reason);
-          },
-          onBack: goBack,
-          onReasonChange: (reason: string) => {
-            // Save continuously so hardware-back can restore (T3)
-            ctx.data.reason = reason;
-          },
-        })
+    async run(ctx: FlowContext<ContactAddData>) {
+      // Page reads initial reason from session via sessionId.
+      // Page writes drafts to session via kit.updateSessionData(sessionId, {reason}).
+      // Step writes confirmed reason from page result into ctx.data.reason.
+      const result = await kit.presentPage<string>(
+        'requestCompose',
+        {}, // params are minimal; page reads live data via sessionId
+        ctx.sessionId,
       );
-      return result;
+      if (result.type === 'ok') {
+        ctx.data.reason = result.value; // step writes page result into typed data
+      }
+      return result.type === 'ok' ? StepResult.ok(undefined) : StepResult.back();
     },
   };
 }
@@ -65,30 +60,28 @@ export function makeRequestComposeStep(kit: KitEngine) {
 // contact.add flow
 // ---------------------------------------------------------------------------
 
-export function makeContactAddFlow(kit: KitEngine): Flow {
-  const flow = new Flow();
-
-  // Default: single non-UI step that calls the op directly
+export function makeContactAddFlow(kit: KitEngine): EmFlow<ContactAddData> {
+  const flow = new EmFlow<ContactAddData>();
   flow.addStep({
     id: 'send',
-    run: async (ctx) => {
+    async run(ctx: FlowContext<ContactAddData>) {
       await kit.run(contactSendRequest, {
-        userId: ctx.data.userId as string,
-        reason: ctx.data.reason as string | undefined,
+        userId: ctx.data.userId,
+        reason: ctx.data.reason,
       });
       return StepResult.ok(undefined);
     },
   });
-
   return flow;
 }
 
 // ---------------------------------------------------------------------------
-// Wire default intent binding
+// Default intent bindings
 // ---------------------------------------------------------------------------
 
 export function registerDefaultIntents(kit: KitEngine): void {
-  kit.intents.bind(groupMemberTap, async ({ groupId: _groupId, userId }) => {
-    await kit.runFlow('contact.add', { userId });
+  kit.intents.bind(groupMemberTap, async ({ groupId, userId }) => {
+    // fire-and-forget; errors are caught inside runFlow
+    await kit.runFlow<ContactAddData>('contact.add', { userId, groupId });
   });
 }
