@@ -49,3 +49,11 @@ export {
 export { default as UserProfilePage } from './pages/UserProfilePage';
 export { default as RequestComposePage } from './pages/RequestComposePage';
 export { default as GroupDetailPage } from './pages/GroupDetailPage';
+
+// Data layer (no native deps — safe in test environments)
+export { DataLayer, DEFAULT_WINDOW_SIZE } from './data/DataLayer';
+export type { Conversation, Message, User, ContactRequest, Group, GroupMember, ConversationType, MessageStatus, MessageType } from './core/models';
+
+// NOTE: src/sdk/SdkAdapter.ts (react-native-chat-sdk) is NOT exported here.
+// Example apps and apps import it directly:
+//   import { setupKit, loginKit } from '@emkit/react-native/src/sdk/SdkAdapter'

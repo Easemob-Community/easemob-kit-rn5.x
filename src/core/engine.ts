@@ -382,6 +382,31 @@ export class KitEngine {
     for (const l of this._flowListeners[name] ?? []) l(event as never);
   }
 
+  // ---- Generic kit event API (connection.changed, auth.tokenWillExpire, …) ----
+
+  private _kitEventListeners = new Map<string, Set<(payload: unknown) => void>>();
+
+  /**
+   * Emit a named kit event to all registered listeners.
+   * Called by the SDK adapter when connection state changes etc.
+   */
+  emitKitEvent(name: string, payload: unknown = {}): void {
+    for (const cb of this._kitEventListeners.get(name) ?? []) {
+      cb(payload);
+    }
+  }
+
+  /**
+   * Subscribe to a named kit event. Returns an unsubscribe function.
+   */
+  onKitEvent(name: string, cb: (payload: unknown) => void): () => void {
+    if (!this._kitEventListeners.has(name)) {
+      this._kitEventListeners.set(name, new Set());
+    }
+    this._kitEventListeners.get(name)!.add(cb);
+    return () => this._kitEventListeners.get(name)?.delete(cb);
+  }
+
   // ---- Reset (for tests) ----
 
   reset(): void {
@@ -392,6 +417,7 @@ export class KitEngine {
     this._flows.clear();
     this._sessions.clear();
     this._flowListeners = {};
+    this._kitEventListeners.clear();
     this.navAdapter = null;
   }
 }

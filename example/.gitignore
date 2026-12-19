@@ -1,0 +1,28 @@
+# OSX
+.DS_Store
+
+# node.js
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# Android/IntelliJ
+android/build/
+android/.gradle/
+android/app/build/
+android/local.properties
+*.iml
+.gradle
+.idea
+*.hprof
+*.keystore
+!android/app/debug.keystore
+
+# Bundle artifact
+*.jsbundle
+
+# CocoaPods
+ios/Pods/
+
+# Metro
+.metro-health-check*
