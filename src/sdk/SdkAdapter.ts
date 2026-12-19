@@ -17,6 +17,7 @@
 import {
   ChatClient,
   ChatConversationType,
+  ChatDataSyncType,
   ChatMessage,
   ChatMessageChatType,
   ChatMessageDirection,
@@ -408,6 +409,13 @@ export function setupKit(
         }
       }
     },
+    onConversationsUpdate() {
+      // SDK fires this (native EMConversationListener / EMConversationDelegate) whenever
+      // the conversation list changes: new or removed conversation, unread change,
+      // last message, pin. Reload from SDK rather than diffing.
+      reloadConversations(state).catch(() => {});
+      reloadOpenConvWindow(state, engine).catch(() => {});
+    },
   };
   sdkClient.chatManager.addMessageListener(msgListener);
 
@@ -440,6 +448,14 @@ export function setupKit(
     },
     onTokenDidExpire() {
       engine.emitKitEvent(EventNames.authTokenExpired, {});
+    },
+    onDataSyncFinish(type: ChatDataSyncType, errorCode: number) {
+      // SDK auto-syncs the conversation list after login (default dataSyncType).
+      if (errorCode === 0 && (type & ChatDataSyncType.Conversations) !== 0) {
+        reloadConversations(state).then(() =>
+          reloadOpenConvWindow(state, engine).catch(() => {}),
+        ).catch(() => {});
+      }
     },
     onOfflineMessageSyncFinish() {
       // Offline messages synced — reload conversations so data layer is up to date.
