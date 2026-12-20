@@ -55,6 +55,11 @@ react-native-chat-sdk (5.x)  ──▶  @emkit/react-native (UIKit)  ──▶  
 | <img src="./docs/images/07_group_detail.png" width="220" alt="群详情页" /> | <img src="./docs/images/08_chat_plus.png" width="220" alt="加号功能面板" /> | <img src="./docs/images/09_rich_messages.png" width="220" alt="富媒体消息气泡" /> |
 | 群信息、成员管理与危险操作二次确认 | 4×2 图标卡片分页网格（含后续期入口） | 图片、视频、文件、语音及自定义地图卡片 |
 
+| [二期] 高阶消息综合态 | [二期] 多选与批量转发 | [二期] 合并转发详情页 |
+| :---: | :---: | :---: |
+| <img src="./docs/images/10_phase2_chat.png" width="220" alt="二期高阶消息综合态" /> | <img src="./docs/images/11_phase2_multiselect.png" width="220" alt="二期多选模式" /> | <img src="./docs/images/12_phase2_combine_detail.png" width="220" alt="二期合并转发详情页" /> |
+| 置顶横幅、引用回复、已编辑标注、表情回应胶囊、译文卡片、群话题入口与合并转发卡片 | 左侧复选框勾选态与底部逐条转发 / 合并转发 / 批量删除工具栏 | `CombineDetailPage` 完整呈现合并聊天记录子消息 |
+
 ---
 
 ## 三、环境与依赖要求
