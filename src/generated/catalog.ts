@@ -2,7 +2,6 @@
 // catalog version 0.1.0
 
 import { Op, Intent } from './op';
-import type { Conversation, Message, User, ContactRequest, Group, GroupMember } from './models';
 
 /** 会话类型（一期不含聊天室） */
 export enum ConversationType {
@@ -37,12 +36,131 @@ export enum ConnectionState {
   Disconnected = 'disconnected',
 }
 
+/** 消息类型，取值与 messageTypes 一致 */
+export enum MessageType {
+  Text = 'text',
+  Image = 'image',
+  Voice = 'voice',
+  Video = 'video',
+  File = 'file',
+  Location = 'location',
+  UserCard = 'userCard',
+}
+
+/** 消息状态 */
+export enum MessageStatus {
+  Sending = 'sending',
+  Sent = 'sent',
+  Failed = 'failed',
+  Received = 'received',
+}
+
+/** 消息方向 */
+export enum MessageDirection {
+  Send = 'send',
+  Receive = 'receive',
+}
+
+/** 群成员角色 */
+export enum GroupMemberRole {
+  Owner = 'owner',
+  Admin = 'admin',
+  Member = 'member',
+}
+
+/** 好友申请状态 */
+export enum ContactRequestStatus {
+  Pending = 'pending',
+  Accepted = 'accepted',
+  Declined = 'declined',
+}
+
+/** 会话 */
+export interface Conversation {
+  conversationId: string;
+  type: ConversationType;
+  unreadCount: number;
+  lastMessage?: Message;
+  lastMessageAt: number;
+  isPinned: boolean;
+  isMuted: boolean;
+  name?: string;
+  avatarUrl?: string;
+}
+
+/** 消息（主键 messageId；发送中为本地 id，确认后换成服务端 id，localId 保留为别名） */
+export interface Message {
+  messageId: string;
+  localId: string;
+  conversationId: string;
+  conversationType: ConversationType;
+  from: string;
+  to: string;
+  type: MessageType;
+  text?: string;
+  attachment?: Attachment;
+  location?: Location;
+  card?: UserCard;
+  timestamp: number;
+  localTimestamp: number;
+  status: MessageStatus;
+  direction: MessageDirection;
+  ext: Record<string, string>;
+}
+
+/** 用户资料（主键 userId） */
+export interface User {
+  userId: string;
+  nickname?: string;
+  avatarUrl?: string;
+}
+
+/** 好友申请（主键 userId，同一人多次申请只保留最新一条） */
+export interface ContactRequest {
+  userId: string;
+  nickname?: string;
+  avatarUrl?: string;
+  reason?: string;
+  timestamp: number;
+  status: ContactRequestStatus;
+}
+
+/** 群组（主键 groupId） */
+export interface Group {
+  groupId: string;
+  name?: string;
+  description?: string;
+  announcement?: string;
+  ownerId?: string;
+  memberCount: number;
+}
+
+/** 群成员（主键 groupId + userId） */
+export interface GroupMember {
+  groupId: string;
+  userId: string;
+  role: GroupMemberRole;
+}
+
 /** 位置，坐标使用 GCJ-02 */
 export interface Location {
   latitude: number;
   longitude: number;
   name?: string;
   address?: string;
+}
+
+/** 消息附件（图片、语音、视频、文件），按消息类型填写需要的字段 */
+export interface Attachment {
+  remoteUrl?: string;
+  localPath?: string;
+  thumbnailUrl?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  durationMs?: number;
 }
 
 /** 选择或录制得到的本地文件 */
@@ -84,6 +202,12 @@ export interface ConversationDeleteInput {
   conversationId: string;
   type: ConversationType;
   deleteMessages: boolean;
+}
+
+/** conversation.clearMessages 的输入 */
+export interface ConversationClearMessagesInput {
+  conversationId: string;
+  type: ConversationType;
 }
 
 /** conversation.markRead 的输入 */
@@ -245,6 +369,7 @@ export interface GroupUpdateInfoInput {
   groupId: string;
   name?: string;
   description?: string;
+  announcement?: string;
 }
 
 /** group.loadMembers 的输入 */
@@ -269,6 +394,13 @@ export interface GroupAddMembersInput {
 export interface GroupRemoveMembersInput {
   groupId: string;
   userIds: string[];
+}
+
+/** group.setAdmin 的输入 */
+export interface GroupSetAdminInput {
+  groupId: string;
+  userId: string;
+  admin: boolean;
 }
 
 /** group.leave 的输入 */
@@ -382,10 +514,11 @@ export interface ContactAddFlowInput {
   userId: string;
 }
 
-/** contact.addFlow 的会话数据（ctx.data） */
+/** contact.addFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface ContactAddFlowData {
   userId: string;
   reason?: string;
+  extra?: Record<string, string>;
 }
 
 /** contact.removeFlow 的输入 */
@@ -393,9 +526,10 @@ export interface ContactRemoveFlowInput {
   userId: string;
 }
 
-/** contact.removeFlow 的会话数据（ctx.data） */
+/** contact.removeFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface ContactRemoveFlowData {
   userId: string;
+  extra?: Record<string, string>;
 }
 
 /** conversation.deleteFlow 的输入 */
@@ -404,19 +538,21 @@ export interface ConversationDeleteFlowInput {
   type: ConversationType;
 }
 
-/** conversation.deleteFlow 的会话数据（ctx.data） */
+/** conversation.deleteFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface ConversationDeleteFlowData {
   conversationId: string;
   type: ConversationType;
+  extra?: Record<string, string>;
 }
 
-/** group.createFlow 的会话数据（ctx.data） */
+/** group.createFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface GroupCreateFlowData {
   memberIds: string[];
   name?: string;
   description?: string;
   allowMemberInvite: boolean;
   groupId?: string;
+  extra?: Record<string, string>;
 }
 
 /** group.createFlow 的输出 */
@@ -429,10 +565,11 @@ export interface GroupInviteFlowInput {
   groupId: string;
 }
 
-/** group.inviteFlow 的会话数据（ctx.data） */
+/** group.inviteFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface GroupInviteFlowData {
   groupId: string;
   userIds: string[];
+  extra?: Record<string, string>;
 }
 
 /** group.kickFlow 的输入 */
@@ -440,10 +577,11 @@ export interface GroupKickFlowInput {
   groupId: string;
 }
 
-/** group.kickFlow 的会话数据（ctx.data） */
+/** group.kickFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface GroupKickFlowData {
   groupId: string;
   userIds: string[];
+  extra?: Record<string, string>;
 }
 
 /** group.leaveFlow 的输入 */
@@ -451,9 +589,10 @@ export interface GroupLeaveFlowInput {
   groupId: string;
 }
 
-/** group.leaveFlow 的会话数据（ctx.data） */
+/** group.leaveFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface GroupLeaveFlowData {
   groupId: string;
+  extra?: Record<string, string>;
 }
 
 /** group.destroyFlow 的输入 */
@@ -461,9 +600,10 @@ export interface GroupDestroyFlowInput {
   groupId: string;
 }
 
-/** group.destroyFlow 的会话数据（ctx.data） */
+/** group.destroyFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface GroupDestroyFlowData {
   groupId: string;
+  extra?: Record<string, string>;
 }
 
 /** group.transferFlow 的输入 */
@@ -471,10 +611,11 @@ export interface GroupTransferFlowInput {
   groupId: string;
 }
 
-/** group.transferFlow 的会话数据（ctx.data） */
+/** group.transferFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface GroupTransferFlowData {
   groupId: string;
   newOwnerId?: string;
+  extra?: Record<string, string>;
 }
 
 /** message.sendImageFlow 的输入 */
@@ -483,11 +624,12 @@ export interface MessageSendImageFlowInput {
   type: ConversationType;
 }
 
-/** message.sendImageFlow 的会话数据（ctx.data） */
+/** message.sendImageFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageSendImageFlowData {
   conversationId: string;
   type: ConversationType;
   files: MediaFile[];
+  extra?: Record<string, string>;
 }
 
 /** message.sendVideoFlow 的输入 */
@@ -496,11 +638,12 @@ export interface MessageSendVideoFlowInput {
   type: ConversationType;
 }
 
-/** message.sendVideoFlow 的会话数据（ctx.data） */
+/** message.sendVideoFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageSendVideoFlowData {
   conversationId: string;
   type: ConversationType;
   file?: MediaFile;
+  extra?: Record<string, string>;
 }
 
 /** message.sendCaptureFlow 的输入 */
@@ -509,11 +652,12 @@ export interface MessageSendCaptureFlowInput {
   type: ConversationType;
 }
 
-/** message.sendCaptureFlow 的会话数据（ctx.data） */
+/** message.sendCaptureFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageSendCaptureFlowData {
   conversationId: string;
   type: ConversationType;
   file?: MediaFile;
+  extra?: Record<string, string>;
 }
 
 /** message.sendFileFlow 的输入 */
@@ -522,11 +666,12 @@ export interface MessageSendFileFlowInput {
   type: ConversationType;
 }
 
-/** message.sendFileFlow 的会话数据（ctx.data） */
+/** message.sendFileFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageSendFileFlowData {
   conversationId: string;
   type: ConversationType;
   file?: MediaFile;
+  extra?: Record<string, string>;
 }
 
 /** message.sendLocationFlow 的输入 */
@@ -535,11 +680,12 @@ export interface MessageSendLocationFlowInput {
   type: ConversationType;
 }
 
-/** message.sendLocationFlow 的会话数据（ctx.data） */
+/** message.sendLocationFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageSendLocationFlowData {
   conversationId: string;
   type: ConversationType;
   location?: Location;
+  extra?: Record<string, string>;
 }
 
 /** message.sendCardFlow 的输入 */
@@ -548,11 +694,12 @@ export interface MessageSendCardFlowInput {
   type: ConversationType;
 }
 
-/** message.sendCardFlow 的会话数据（ctx.data） */
+/** message.sendCardFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageSendCardFlowData {
   conversationId: string;
   type: ConversationType;
   userId?: string;
+  extra?: Record<string, string>;
 }
 
 /** message.sendVoiceFlow 的输入 */
@@ -561,11 +708,12 @@ export interface MessageSendVoiceFlowInput {
   type: ConversationType;
 }
 
-/** message.sendVoiceFlow 的会话数据（ctx.data） */
+/** message.sendVoiceFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageSendVoiceFlowData {
   conversationId: string;
   type: ConversationType;
   file?: MediaFile;
+  extra?: Record<string, string>;
 }
 
 /** message.recallFlow 的输入 */
@@ -573,9 +721,10 @@ export interface MessageRecallFlowInput {
   messageId: string;
 }
 
-/** message.recallFlow 的会话数据（ctx.data） */
+/** message.recallFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
 export interface MessageRecallFlowData {
   messageId: string;
+  extra?: Record<string, string>;
 }
 
 /** conversation.tap 的载荷 */
@@ -602,6 +751,18 @@ export interface ContactRequestTapPayload {
 
 /** groupMember.tap 的载荷 */
 export interface GroupMemberTapPayload {
+  groupId: string;
+  userId: string;
+}
+
+/** groupMember.longPress 的载荷 */
+export interface GroupMemberLongPressPayload {
+  groupId: string;
+  userId: string;
+}
+
+/** groupMember.viewProfile 的载荷 */
+export interface GroupMemberViewProfilePayload {
   groupId: string;
   userId: string;
 }
@@ -648,6 +809,11 @@ export interface ComposerPlusActionPayload {
   actionId: string;
   conversationId: string;
   type: ConversationType;
+}
+
+/** newChat.contactTap 的载荷 */
+export interface NewChatContactTapPayload {
+  userId: string;
 }
 
 /** flow.completed 的载荷 */
@@ -712,6 +878,7 @@ export class Ops {
   static readonly authLogout = new Op<void, void>('auth.logout');
   static readonly conversationLoadList = new Op<ConversationLoadListInput, ConversationLoadListOutput>('conversation.loadList');
   static readonly conversationDelete = new Op<ConversationDeleteInput, void>('conversation.delete');
+  static readonly conversationClearMessages = new Op<ConversationClearMessagesInput, void>('conversation.clearMessages');
   static readonly conversationMarkRead = new Op<ConversationMarkReadInput, void>('conversation.markRead');
   static readonly conversationSetPinned = new Op<ConversationSetPinnedInput, void>('conversation.setPinned');
   static readonly conversationSetMuted = new Op<ConversationSetMutedInput, void>('conversation.setMuted');
@@ -736,6 +903,7 @@ export class Ops {
   static readonly groupLoadMembers = new Op<GroupLoadMembersInput, GroupLoadMembersOutput>('group.loadMembers');
   static readonly groupAddMembers = new Op<GroupAddMembersInput, void>('group.addMembers');
   static readonly groupRemoveMembers = new Op<GroupRemoveMembersInput, void>('group.removeMembers');
+  static readonly groupSetAdmin = new Op<GroupSetAdminInput, void>('group.setAdmin');
   static readonly groupLeave = new Op<GroupLeaveInput, void>('group.leave');
   static readonly groupDestroy = new Op<GroupDestroyInput, void>('group.destroy');
   static readonly groupTransferOwner = new Op<GroupTransferOwnerInput, void>('group.transferOwner');
@@ -774,6 +942,8 @@ export class Intents {
   static readonly contactTap = new Intent<ContactTapPayload>('contact.tap');
   static readonly contactRequestTap = new Intent<ContactRequestTapPayload>('contactRequest.tap');
   static readonly groupMemberTap = new Intent<GroupMemberTapPayload>('groupMember.tap');
+  static readonly groupMemberLongPress = new Intent<GroupMemberLongPressPayload>('groupMember.longPress');
+  static readonly groupMemberViewProfile = new Intent<GroupMemberViewProfilePayload>('groupMember.viewProfile');
   static readonly messageAvatarTap = new Intent<MessageAvatarTapPayload>('message.avatarTap');
   static readonly messageTap = new Intent<MessageTapPayload>('message.tap');
   static readonly messageLongPress = new Intent<MessageLongPressPayload>('message.longPress');
@@ -783,7 +953,12 @@ export class Intents {
   static readonly groupDetailMembersTap = new Intent<GroupDetailMembersTapPayload>('groupDetail.membersTap');
   static readonly composerPlusAction = new Intent<ComposerPlusActionPayload>('composer.plusAction');
   static readonly contactsAddTap = new Intent<void>('contacts.addTap');
+  static readonly contactListRequestsTap = new Intent<void>('contactList.requestsTap');
+  static readonly contactListGroupsTap = new Intent<void>('contactList.groupsTap');
   static readonly conversationsCreateGroupTap = new Intent<void>('conversations.createGroupTap');
+  static readonly conversationsNewChatTap = new Intent<void>('conversations.newChatTap');
+  static readonly newChatContactTap = new Intent<NewChatContactTapPayload>('newChat.contactTap');
+  static readonly newChatCreateGroupTap = new Intent<void>('newChat.createGroupTap');
 }
 
 export class PageIds {
@@ -791,6 +966,8 @@ export class PageIds {
   static readonly conversationList: string = 'conversationList';
   /** 聊天页（单聊、群聊） */
   static readonly chat: string = 'chat';
+  /** 发起聊天：选择联系人或搜索用户 ID，可新建群聊 */
+  static readonly newChat: string = 'newChat';
   /** 通讯录 */
   static readonly contactList: string = 'contactList';
   /** 好友申请列表 */
@@ -864,6 +1041,8 @@ export class FeatureIds {
   static readonly callAudio: string = 'call.audio';
   /** 视频通话 */
   static readonly callVideo: string = 'call.video';
+  /** 语音转文字 */
+  static readonly messageVoiceToText: string = 'message.voiceToText';
 }
 
 export class SlotIds {
@@ -898,6 +1077,8 @@ export class ActionListIds {
   static readonly userProfileActions: string = 'userProfile.actions';
   /** 群详情页操作 */
   static readonly groupDetailActions: string = 'groupDetail.actions';
+  /** 群成员操作面板 */
+  static readonly groupMemberActions: string = 'groupMember.actions';
 }
 
 export class MessageTypeIds {
@@ -928,6 +1109,31 @@ export class BuiltinPluginIds {
   static readonly media: string = 'builtin.media';
   /** 录音、发送、语音气泡和播放 */
   static readonly voice: string = 'builtin.voice';
+}
+
+export class FlowNames {
+  /** 填写申请附言后发送 */
+  static readonly contactAddFlow: string = 'contact.addFlow';
+  static readonly contactRemoveFlow: string = 'contact.removeFlow';
+  static readonly conversationDeleteFlow: string = 'conversation.deleteFlow';
+  /** create 调用 group.create；openChat 打开新群的聊天页 */
+  static readonly groupCreateFlow: string = 'group.createFlow';
+  /** 候选为联系人，排除已在群内的成员 */
+  static readonly groupInviteFlow: string = 'group.inviteFlow';
+  /** 候选为群成员 */
+  static readonly groupKickFlow: string = 'group.kickFlow';
+  static readonly groupLeaveFlow: string = 'group.leaveFlow';
+  static readonly groupDestroyFlow: string = 'group.destroyFlow';
+  static readonly groupTransferFlow: string = 'group.transferFlow';
+  static readonly messageSendImageFlow: string = 'message.sendImageFlow';
+  static readonly messageSendVideoFlow: string = 'message.sendVideoFlow';
+  /** 拍照或录像后发送 */
+  static readonly messageSendCaptureFlow: string = 'message.sendCaptureFlow';
+  static readonly messageSendFileFlow: string = 'message.sendFileFlow';
+  static readonly messageSendLocationFlow: string = 'message.sendLocationFlow';
+  static readonly messageSendCardFlow: string = 'message.sendCardFlow';
+  static readonly messageSendVoiceFlow: string = 'message.sendVoiceFlow';
+  static readonly messageRecallFlow: string = 'message.recallFlow';
 }
 
 export class ContactAddFlowSteps {
@@ -1060,6 +1266,8 @@ export class MessageLongPressActions {
   static readonly reaction: string = 'reaction';
   /** 翻译 */
   static readonly translate: string = 'translate';
+  /** 转文字 */
+  static readonly voiceToText: string = 'voiceToText';
   /** 置顶 */
   static readonly pin: string = 'pin';
   /** 编辑 */
@@ -1077,6 +1285,8 @@ export class ConversationLongPressActions {
   static readonly mute: string = 'mute';
   /** 标为已读 */
   static readonly markRead: string = 'markRead';
+  /** 清空聊天记录 */
+  static readonly clearMessages: string = 'clearMessages';
   /** 删除 */
   static readonly delete: string = 'delete';
 }
@@ -1119,4 +1329,99 @@ export class GroupDetailActionsActions {
   static readonly leave: string = 'leave';
   /** 解散群聊 */
   static readonly destroy: string = 'destroy';
+}
+
+export class GroupMemberActionsActions {
+  /** 发消息 */
+  static readonly sendMessage: string = 'sendMessage';
+  /** 查看资料 */
+  static readonly viewProfile: string = 'viewProfile';
+  /** 设为管理员 */
+  static readonly setAdmin: string = 'setAdmin';
+  /** 移出群聊 */
+  static readonly remove: string = 'remove';
+}
+
+export interface FlowStepSpec {
+  readonly id: string;
+  readonly kind: 'op' | 'page' | 'nav';
+  readonly target: string;
+}
+
+export class FlowStepSpecs {
+  static readonly contactAddFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'compose', kind: 'page', target: 'requestCompose' },
+    { id: 'send', kind: 'op', target: 'contact.sendRequest' },
+  ];
+  static readonly contactRemoveFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'remove', kind: 'op', target: 'contact.remove' },
+  ];
+  static readonly conversationDeleteFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'delete', kind: 'op', target: 'conversation.delete' },
+  ];
+  static readonly groupCreateFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'selectMembers', kind: 'op', target: 'members.select' },
+    { id: 'fillInfo', kind: 'page', target: 'groupInfoForm' },
+    { id: 'create', kind: 'op', target: 'group.create' },
+    { id: 'openChat', kind: 'nav', target: 'chat' },
+  ];
+  static readonly groupInviteFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'selectMembers', kind: 'op', target: 'members.select' },
+    { id: 'add', kind: 'op', target: 'group.addMembers' },
+  ];
+  static readonly groupKickFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'selectMembers', kind: 'op', target: 'members.select' },
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'remove', kind: 'op', target: 'group.removeMembers' },
+  ];
+  static readonly groupLeaveFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'leave', kind: 'op', target: 'group.leave' },
+    { id: 'exitToList', kind: 'nav', target: 'conversationList' },
+  ];
+  static readonly groupDestroyFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'destroy', kind: 'op', target: 'group.destroy' },
+    { id: 'exitToList', kind: 'nav', target: 'conversationList' },
+  ];
+  static readonly groupTransferFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'selectMember', kind: 'op', target: 'members.select' },
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'transfer', kind: 'op', target: 'group.transferOwner' },
+  ];
+  static readonly messageSendImageFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'pick', kind: 'op', target: 'media.pickImage' },
+    { id: 'send', kind: 'op', target: 'message.send' },
+  ];
+  static readonly messageSendVideoFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'pick', kind: 'op', target: 'media.pickVideo' },
+    { id: 'send', kind: 'op', target: 'message.send' },
+  ];
+  static readonly messageSendCaptureFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'capture', kind: 'op', target: 'media.capture' },
+    { id: 'send', kind: 'op', target: 'message.send' },
+  ];
+  static readonly messageSendFileFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'pick', kind: 'op', target: 'file.pick' },
+    { id: 'send', kind: 'op', target: 'message.send' },
+  ];
+  static readonly messageSendLocationFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'pick', kind: 'op', target: 'location.pick' },
+    { id: 'send', kind: 'op', target: 'message.send' },
+  ];
+  static readonly messageSendCardFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'pick', kind: 'op', target: 'contact.pick' },
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'send', kind: 'op', target: 'message.send' },
+  ];
+  static readonly messageSendVoiceFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'record', kind: 'op', target: 'voice.record' },
+    { id: 'send', kind: 'op', target: 'message.send' },
+  ];
+  static readonly messageRecallFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
+    { id: 'recall', kind: 'op', target: 'message.recall' },
+  ];
 }
