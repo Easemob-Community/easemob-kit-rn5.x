@@ -1,25 +1,29 @@
 /**
  * src/pages/ConversationListPage.tsx
  *
- * 会话列表页：
- * - 订阅 DataLayer 会话列表快照
- * - 展示会话名称、最后一条消息摘要、置顶/免打扰标记与未读角标
+ * 会话列表页（v0.2.0 翡翠绿设计稿对齐版）：
+ * - 订阅 DataLayer 会话列表快照，内置顶部搜索框实时过滤
+ * - 展示圆角彩色头像、会话名称、时间、最后一条消息摘要、置顶浅绿底、免打扰标记与未读红点
  * - 开放 conversation.itemTrailing 插槽
- * - 点击/长按仅发出标准意图（conversation.tap / conversation.longPress / conversations.newChatTap / conversations.createGroupTap）
+ * - 点击发出 conversation.tap；长按弹出快捷操作（置顶/取消置顶、标为已读、删除会话二次确认）并发出 conversation.longPress
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   FlatList,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import EmAvatar from '../components/EmAvatar';
+import EmSearchBar from '../components/EmSearchBar';
 import { KitEngine } from '../core/engine';
 import { Conversation, ConversationType, Message, MessageType } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
-import { Intents, SlotIds } from '../generated/catalog';
+import { Intents, Ops, SlotIds } from '../generated/catalog';
+import { EM_COLORS } from '../theme';
 
 export interface ConversationListPageProps {
   /** Kit 引擎实例 */
@@ -52,6 +56,23 @@ export function formatMessagePreview(msg?: Message): string {
   }
 }
 
+/** 将时间戳格式化为简短的会话时间文案（今日显示 HH:mm，非今日显示 MM/DD） */
+function formatConversationTime(ts?: number): string {
+  if (!ts) return '';
+  const date = new Date(ts);
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) {
+    const hh = String(date.getHours()).padStart(2, '0');
+    const mm = String(date.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+  }
+  return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
 export default function ConversationListPage({
   kit,
   dataLayer,
@@ -60,10 +81,26 @@ export default function ConversationListPage({
   const [conversations, setConversations] = useState<Conversation[]>(() =>
     dataLayer.getConversationList(),
   );
+  const [keyword, setKeyword] = useState('');
 
   useEffect(() => {
     return dataLayer.subscribeConversations(setConversations);
   }, [dataLayer]);
+
+  /** 按关键词实时过滤会话（匹配会话名称、ID 或最新消息摘要） */
+  const filteredConversations = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((item) => {
+      const name = (item.name || item.conversationId).toLowerCase();
+      const preview = formatMessagePreview(item.lastMessage).toLowerCase();
+      return (
+        name.includes(q) ||
+        item.conversationId.toLowerCase().includes(q) ||
+        preview.includes(q)
+      );
+    });
+  }, [conversations, keyword]);
 
   const handleTap = (item: Conversation) => {
     onSelectConversation?.(item);
@@ -73,17 +110,80 @@ export default function ConversationListPage({
     });
   };
 
+  /** 二次确认删除会话 */
+  const confirmDeleteConversation = (item: Conversation) => {
+    const label = item.name || item.conversationId;
+    Alert.alert('删除会话', `确定删除与「${label}」的会话吗？`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: () => {
+          if (kit.hasOp(Ops.conversationDelete.name)) {
+            void kit
+              .run(Ops.conversationDelete, {
+                conversationId: item.conversationId,
+                type: item.type,
+                deleteMessages: false,
+              })
+              .catch(() => {});
+          } else {
+            dataLayer.deleteConversation(item.type, item.conversationId);
+          }
+        },
+      },
+    ]);
+  };
+
+  /** 长按会话：发出标准意图并弹出快捷操作菜单 */
   const handleLongPress = (item: Conversation) => {
     void kit.intents.emit(Intents.conversationLongPress, {
       conversationId: item.conversationId,
       type: item.type,
     });
+    const title = item.name || item.conversationId;
+    Alert.alert(title, '选择会话操作', [
+      {
+        text: item.isPinned ? '取消置顶' : '置顶会话',
+        onPress: () => {
+          if (kit.hasOp(Ops.conversationSetPinned.name)) {
+            void kit
+              .run(Ops.conversationSetPinned, {
+                conversationId: item.conversationId,
+                type: item.type,
+                pinned: !item.isPinned,
+              })
+              .catch(() => {});
+          }
+        },
+      },
+      {
+        text: '标为已读',
+        onPress: () => {
+          if (kit.hasOp(Ops.conversationMarkRead.name)) {
+            void kit
+              .run(Ops.conversationMarkRead, {
+                conversationId: item.conversationId,
+                type: item.type,
+              })
+              .catch(() => {});
+          }
+        },
+      },
+      {
+        text: '删除会话',
+        style: 'destructive',
+        onPress: () => confirmDeleteConversation(item),
+      },
+      { text: '取消', style: 'cancel' },
+    ]);
   };
 
   return (
     <View style={styles.container} testID="conversation-list-page">
+      {/* 顶部标题栏 */}
       <View style={styles.header}>
-        <Text style={styles.title}>会话</Text>
+        <Text style={styles.title}>消息</Text>
         <View style={styles.headerActions}>
           <TouchableOpacity
             style={styles.headerBtn}
@@ -93,27 +193,40 @@ export default function ConversationListPage({
             <Text style={styles.headerBtnText}>新聊天</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={styles.headerBtn}
+            style={[styles.headerBtn, styles.headerBtnPrimary]}
             testID="create-group-btn"
             onPress={() => void kit.intents.emit(Intents.conversationsCreateGroupTap, undefined)}
           >
-            <Text style={styles.headerBtnText}>建群</Text>
+            <Text style={styles.headerBtnPrimaryText}>+ 建群</Text>
           </TouchableOpacity>
         </View>
       </View>
 
+      {/* 顶部搜索框 */}
+      <EmSearchBar
+        value={keyword}
+        onChangeText={setKeyword}
+        placeholder="搜索会话或消息"
+        testID="conversation-search-input"
+      />
+
+      {/* 会话列表 */}
       <FlatList
-        data={conversations}
+        data={filteredConversations}
         keyExtractor={(item) => `${item.type}:${item.conversationId}`}
+        keyboardDismissMode="on-drag"
         ListEmptyComponent={
           <View style={styles.emptyBox} testID="conversation-empty">
-            <Text style={styles.emptyText}>暂无会话</Text>
+            <Text style={styles.emptyText}>
+              {keyword.trim() ? '未找到匹配的会话' : '暂无会话'}
+            </Text>
           </View>
         }
         renderItem={({ item }) => {
           const title = item.name || item.conversationId;
           const badgeText = item.unreadCount > 99 ? '99+' : String(item.unreadCount);
           const trailingSlot = kit.renderSlot(SlotIds.conversationItemTrailing, item);
+          const timeText = formatConversationTime(item.lastMessageAt || item.lastMessage?.timestamp);
 
           return (
             <TouchableOpacity
@@ -122,34 +235,40 @@ export default function ConversationListPage({
               onPress={() => handleTap(item)}
               onLongPress={() => handleLongPress(item)}
             >
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {item.type === ConversationType.Group ? '群' : title.slice(0, 1).toUpperCase()}
-                </Text>
-              </View>
+              {/* 圆角彩色头像 */}
+              <EmAvatar
+                seed={item.conversationId}
+                name={title}
+                isGroup={item.type === ConversationType.Group}
+                size={46}
+                borderRadius={11}
+                style={styles.avatar}
+              />
 
               <View style={styles.content}>
                 <View style={styles.topLine}>
                   <Text style={styles.name} numberOfLines={1}>
                     {title}
                   </Text>
-                  <View style={styles.tags}>
+                  <View style={styles.topRight}>
                     {item.isPinned && <Text style={styles.tag}>置顶</Text>}
-                    {item.isMuted && <Text style={styles.tag}>免打扰</Text>}
+                    {item.isMuted && <Text style={styles.mutedTag}>免打扰</Text>}
+                    {timeText ? <Text style={styles.timeText}>{timeText}</Text> : null}
                   </View>
                 </View>
-                <Text style={styles.preview} numberOfLines={1}>
-                  {formatMessagePreview(item.lastMessage)}
-                </Text>
-              </View>
-
-              <View style={styles.trailing}>
-                {trailingSlot}
-                {item.unreadCount > 0 && (
-                  <View style={styles.badge} testID={`conv-unread-${item.conversationId}`}>
-                    <Text style={styles.badgeText}>{badgeText}</Text>
+                <View style={styles.bottomLine}>
+                  <Text style={styles.preview} numberOfLines={1}>
+                    {formatMessagePreview(item.lastMessage)}
+                  </Text>
+                  <View style={styles.trailing}>
+                    {trailingSlot}
+                    {item.unreadCount > 0 && (
+                      <View style={styles.badge} testID={`conv-unread-${item.conversationId}`}>
+                        <Text style={styles.badgeText}>{badgeText}</Text>
+                      </View>
+                    )}
                   </View>
-                )}
+                </View>
               </View>
             </TouchableOpacity>
           );
@@ -160,65 +279,79 @@ export default function ConversationListPage({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: EM_COLORS.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#E8E9EC',
+    borderBottomColor: EM_COLORS.line,
   },
-  title: { fontSize: 18, fontWeight: '700', color: '#1A1A1A' },
-  headerActions: { flexDirection: 'row', gap: 10 },
+  title: { fontSize: 19, fontWeight: '700', color: EM_COLORS.ink },
+  headerActions: { flexDirection: 'row', gap: 8 },
   headerBtn: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-    backgroundColor: '#F0F4FF',
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: EM_COLORS.brandSoft,
   },
-  headerBtnText: { fontSize: 13, color: '#1677FF', fontWeight: '600' },
-  emptyBox: { padding: 40, alignItems: 'center' },
-  emptyText: { color: '#8C929B', fontSize: 14 },
+  headerBtnText: { fontSize: 13, color: EM_COLORS.brand, fontWeight: '600' },
+  headerBtnPrimary: {
+    backgroundColor: EM_COLORS.brand,
+  },
+  headerBtnPrimaryText: { fontSize: 13, color: '#FFFFFF', fontWeight: '600' },
+  emptyBox: { padding: 48, alignItems: 'center' },
+  emptyText: { color: EM_COLORS.muted, fontSize: 14 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#F2F3F5',
+    borderBottomColor: EM_COLORS.line,
   },
-  pinnedRow: { backgroundColor: '#F7FAFF' },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#1677FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  avatarText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
+  pinnedRow: { backgroundColor: EM_COLORS.brandSoft },
+  avatar: { marginRight: 12 },
   content: { flex: 1 },
   topLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  name: { fontSize: 15, fontWeight: '600', color: '#1A1A1A', flex: 1 },
-  tags: { flexDirection: 'row', gap: 4, marginLeft: 6 },
+  name: { fontSize: 15, fontWeight: '600', color: EM_COLORS.ink, flex: 1 },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 8 },
   tag: {
     fontSize: 10,
-    color: '#1677FF',
-    backgroundColor: '#EBF3FF',
+    color: EM_COLORS.brand,
+    backgroundColor: EM_COLORS.brandTint,
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 4,
+    overflow: 'hidden',
   },
-  preview: { fontSize: 13, color: '#7A8089', marginTop: 4 },
-  trailing: { alignItems: 'flex-end', marginLeft: 8 },
+  mutedTag: {
+    fontSize: 10,
+    color: EM_COLORS.muted,
+    backgroundColor: EM_COLORS.bg,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  timeText: { fontSize: 11, color: EM_COLORS.muted },
+  bottomLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  preview: { fontSize: 13, color: EM_COLORS.muted, flex: 1 },
+  trailing: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 8 },
   badge: {
     minWidth: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#FF4D4F',
+    backgroundColor: EM_COLORS.danger,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 5,

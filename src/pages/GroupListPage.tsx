@@ -12,10 +12,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import EmAvatar from '../components/EmAvatar';
 import { KitEngine } from '../core/engine';
 import { ConversationType, Group } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
 import { Intents } from '../generated/catalog';
+import { EM_COLORS } from '../theme';
 
 export interface GroupListPageProps {
   kit: KitEngine;
@@ -64,9 +66,14 @@ export default function GroupListPage({
               })
             }
           >
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>群</Text>
-            </View>
+            <EmAvatar
+              seed={item.groupId}
+              name={item.name || item.groupId}
+              isGroup
+              size={42}
+              borderRadius={10}
+              style={styles.avatar}
+            />
             <View style={styles.info}>
               <Text style={styles.name}>{item.name || item.groupId}</Text>
               <Text style={styles.sub}>{item.memberCount} 人</Text>
@@ -79,39 +86,32 @@ export default function GroupListPage({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: EM_COLORS.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#E8E9EC',
+    borderBottomColor: EM_COLORS.line,
   },
   backBtn: { marginRight: 12 },
-  backText: { color: '#1677FF', fontSize: 14 },
-  title: { fontSize: 18, fontWeight: '700', color: '#1A1A1A' },
-  emptyBox: { padding: 40, alignItems: 'center' },
-  emptyText: { color: '#8C929B', fontSize: 14 },
+  backText: { color: EM_COLORS.brand, fontSize: 15, fontWeight: '600' },
+  title: { fontSize: 18, fontWeight: '700', color: EM_COLORS.ink },
+  emptyBox: { padding: 48, alignItems: 'center' },
+  emptyText: { color: EM_COLORS.muted, fontSize: 14 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#F2F3F5',
+    borderBottomColor: EM_COLORS.line,
   },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    backgroundColor: '#1677FF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  avatarText: { color: '#FFFFFF', fontWeight: '700' },
+  avatar: { marginRight: 12 },
   info: { flex: 1 },
-  name: { fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
-  sub: { fontSize: 12, color: '#7A8089', marginTop: 2 },
+  name: { fontSize: 15, fontWeight: '600', color: EM_COLORS.ink },
+  sub: { fontSize: 12, color: EM_COLORS.muted, marginTop: 2 },
 });

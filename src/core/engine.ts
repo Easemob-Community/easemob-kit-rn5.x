@@ -216,19 +216,19 @@ export interface KitThemeTokens {
   bubblePeerText: string;
 }
 
-/** 默认主题令牌 */
+/** 默认主题令牌（翡翠绿设计体系） */
 export const DEFAULT_THEME_TOKENS: KitThemeTokens = {
-  primaryColor: '#1677FF',
-  dangerColor: '#FF4D4F',
-  backgroundColor: '#F5F6F8',
+  primaryColor: '#0E8A78',
+  dangerColor: '#E5484D',
+  backgroundColor: '#F2F5F4',
   surfaceColor: '#FFFFFF',
-  borderColor: '#E8E9EC',
-  textPrimary: '#1A1A1A',
-  textSecondary: '#7A8089',
-  bubbleSelfBg: '#1677FF',
+  borderColor: '#E4E9E7',
+  textPrimary: '#16201E',
+  textSecondary: '#7E8C88',
+  bubbleSelfBg: '#0E8A78',
   bubbleSelfText: '#FFFFFF',
   bubblePeerBg: '#FFFFFF',
-  bubblePeerText: '#1A1A1A',
+  bubblePeerText: '#16201E',
 };
 
 /** 资料提供者：宿主批量提供昵称与头像 */
@@ -269,7 +269,7 @@ function uid(): string {
 
 export class KitEngine {
   /** kit 版本号 */
-  static readonly VERSION = '0.1.0';
+  static readonly VERSION = '0.2.0';
 
   // --- Op 注册表 ---
   private _impls = new Map<string, OpImpl<unknown, unknown>>();

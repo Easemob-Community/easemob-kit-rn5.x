@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { EM_COLORS } from '../theme';
 
 export interface ConfirmDialogPageProps {
   title: string;
@@ -64,26 +65,26 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 320,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
+    backgroundColor: EM_COLORS.surface,
+    borderRadius: 14,
     padding: 20,
   },
-  title: { fontSize: 16, fontWeight: '700', color: '#1A1A1A', marginBottom: 8 },
-  message: { fontSize: 14, color: '#555555', marginBottom: 16 },
+  title: { fontSize: 16, fontWeight: '700', color: EM_COLORS.ink, marginBottom: 8 },
+  message: { fontSize: 14, color: EM_COLORS.muted, marginBottom: 16 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
   cancelBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 6,
-    backgroundColor: '#F0F2F5',
+    borderRadius: 8,
+    backgroundColor: EM_COLORS.bg,
   },
-  cancelText: { fontSize: 14, color: '#555555' },
+  cancelText: { fontSize: 14, color: EM_COLORS.muted },
   confirmBtn: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 6,
-    backgroundColor: '#1677FF',
+    borderRadius: 8,
+    backgroundColor: EM_COLORS.brand,
   },
-  destructiveBtn: { backgroundColor: '#FF4D4F' },
+  destructiveBtn: { backgroundColor: EM_COLORS.danger },
   confirmText: { fontSize: 14, color: '#FFFFFF', fontWeight: '600' },
 });

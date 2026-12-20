@@ -70,8 +70,13 @@ export { ReactNavigationAdapter } from './adapters/ReactNavigationAdapter';
 export type { NavigationContainerRef } from './adapters/ReactNavigationAdapter';
 
 export { default as EmkitStackHost } from './components/EmkitStackHost';
+export { default as EmAvatar } from './components/EmAvatar';
+export type { EmAvatarProps } from './components/EmAvatar';
+export { default as EmSearchBar } from './components/EmSearchBar';
+export type { EmSearchBarProps } from './components/EmSearchBar';
 export { default as ComposerPlusPanel } from './components/ComposerPlusPanel';
 export type { ComposerPlusPanelProps } from './components/ComposerPlusPanel';
+export { EM_COLORS, pickAvatarColor } from './theme';
 export {
   KitUserProfileScreen,
   KitRequestComposeScreen,
@@ -92,6 +97,10 @@ export { default as ContactListPage } from './pages/ContactListPage';
 export type { ContactListPageProps } from './pages/ContactListPage';
 export { default as ContactRequestListPage } from './pages/ContactRequestListPage';
 export type { ContactRequestListPageProps } from './pages/ContactRequestListPage';
+export { default as AddContactPage } from './pages/AddContactPage';
+export type { AddContactPageProps } from './pages/AddContactPage';
+export { default as CreateGroupPage } from './pages/CreateGroupPage';
+export type { CreateGroupPageProps } from './pages/CreateGroupPage';
 export { default as UserProfilePage } from './pages/UserProfilePage';
 export { default as RequestComposePage } from './pages/RequestComposePage';
 export { default as GroupListPage } from './pages/GroupListPage';

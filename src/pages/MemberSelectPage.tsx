@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { EM_COLORS } from '../theme';
 
 export interface MemberSelectPageProps {
   /** 候选用户 ID 列表 */
@@ -87,27 +88,29 @@ export default function MemberSelectPage({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: EM_COLORS.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#E8E9EC',
+    borderBottomColor: EM_COLORS.line,
   },
-  title: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
-  link: { fontSize: 14, color: '#1677FF', fontWeight: '600' },
+  title: { fontSize: 16, fontWeight: '700', color: EM_COLORS.ink },
+  link: { fontSize: 14, color: EM_COLORS.brand, fontWeight: '600' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#F2F3F5',
+    borderBottomColor: EM_COLORS.line,
   },
-  name: { fontSize: 15, color: '#1A1A1A' },
-  check: { fontSize: 16, color: '#1677FF', fontWeight: '700' },
+  name: { fontSize: 15, color: EM_COLORS.ink },
+  check: { fontSize: 16, color: EM_COLORS.brand, fontWeight: '700' },
 });

@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { EM_COLORS } from '../theme';
 
 export interface GroupInfoFormPageProps {
   initialName?: string;
@@ -74,27 +75,30 @@ export default function GroupInfoFormPage({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: EM_COLORS.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#E8E9EC',
+    borderBottomColor: EM_COLORS.line,
   },
-  title: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
-  link: { fontSize: 14, color: '#1677FF', fontWeight: '600' },
+  title: { fontSize: 16, fontWeight: '700', color: EM_COLORS.ink },
+  link: { fontSize: 14, color: EM_COLORS.brand, fontWeight: '600' },
   body: { padding: 16 },
-  label: { fontSize: 13, color: '#666666', marginBottom: 6, marginTop: 12 },
+  label: { fontSize: 13, color: EM_COLORS.muted, marginBottom: 6, marginTop: 12 },
   input: {
     borderWidth: 1,
-    borderColor: '#E0E2E6',
-    borderRadius: 8,
+    borderColor: EM_COLORS.line,
+    backgroundColor: EM_COLORS.surface,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
+    color: EM_COLORS.ink,
   },
   multiline: { minHeight: 80, textAlignVertical: 'top' },
 });

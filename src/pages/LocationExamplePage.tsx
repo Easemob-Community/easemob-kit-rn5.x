@@ -7,6 +7,7 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { Location } from '../core/models';
+import { EM_COLORS } from '../theme';
 
 export interface LocationExamplePageProps {
   onComplete: (location: Location) => void;
@@ -58,24 +59,26 @@ export default function LocationExamplePage({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#FFFFFF' },
+  container: { flex: 1, backgroundColor: EM_COLORS.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#E8E9EC',
+    borderBottomColor: EM_COLORS.line,
   },
-  title: { fontSize: 16, fontWeight: '700', color: '#1A1A1A' },
-  link: { fontSize: 14, color: '#1677FF' },
+  title: { fontSize: 16, fontWeight: '700', color: EM_COLORS.ink },
+  link: { fontSize: 14, color: EM_COLORS.brand, fontWeight: '600' },
   row: {
     paddingHorizontal: 16,
     paddingVertical: 14,
+    backgroundColor: EM_COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#F2F3F5',
+    borderBottomColor: EM_COLORS.line,
   },
-  name: { fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
-  addr: { fontSize: 13, color: '#7A8089', marginTop: 4 },
+  name: { fontSize: 15, fontWeight: '600', color: EM_COLORS.ink },
+  addr: { fontSize: 13, color: EM_COLORS.muted, marginTop: 4 },
 });

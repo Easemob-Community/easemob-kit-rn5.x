@@ -12,6 +12,7 @@ import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { KitEngine } from '../core/engine';
 import type { EmActionItem } from '../core/plugin';
+import { EM_COLORS } from '../theme';
 import {
   ActionListIds,
   ComposerPlusActions,
@@ -209,11 +210,11 @@ export default function ComposerPlusPanel({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#F7F8FA',
+    backgroundColor: EM_COLORS.bg,
     borderTopWidth: 1,
-    borderTopColor: '#E8E9EC',
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+    borderTopColor: EM_COLORS.line,
+    paddingVertical: 14,
+    paddingHorizontal: 10,
   },
   grid: {
     flexDirection: 'row',
@@ -221,23 +222,26 @@ const styles = StyleSheet.create({
   },
   cell: {
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 9,
   },
   iconBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
+    width: 54,
+    height: 54,
+    borderRadius: 14,
+    backgroundColor: EM_COLORS.surface,
+    borderWidth: 1,
+    borderColor: EM_COLORS.line,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 6,
   },
   iconText: {
-    fontSize: 22,
+    fontSize: 23,
   },
   label: {
     fontSize: 12,
-    color: '#333333',
+    color: EM_COLORS.ink,
+    fontWeight: '500',
   },
   pager: {
     flexDirection: 'row',
@@ -246,12 +250,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#D0D4DA',
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#C5D1CE',
   },
   dotActive: {
-    backgroundColor: '#1677FF',
+    width: 16,
+    backgroundColor: EM_COLORS.brand,
   },
 });
