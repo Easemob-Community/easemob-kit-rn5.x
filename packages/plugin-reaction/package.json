@@ -1,6 +1,6 @@
 {
   "name": "@emkit/react-native-reaction",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "环信 UIKit 5.x React Native 独立表情回应（Reaction）插件包",
   "main": "src/index.ts",
   "types": "src/index.ts",

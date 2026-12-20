@@ -48,7 +48,7 @@ function buildDefaultThreadName(message: Message): string {
 export function createThreadPlugin(): EmPlugin {
   return {
     id: 'plugin.thread',
-    version: '0.3.0',
+    version: '0.3.1',
     requires: {
       kitVersion: '>=0.3.0',
     },

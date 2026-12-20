@@ -44,13 +44,11 @@ export default function ReactionBar({
   const [detailUsers, setDetailUsers] = useState<string[]>([]);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // 监听长按菜单派发的「展开表情回应选择器」事件
+  // 监听长按菜单派发的「展开表情回应选择器」内部事件
   useEffect(() => {
-    return engine.onKitEvent(EventNames.featureCustom, (payload) => {
-      const p = payload as { actionId?: string; messageId?: string };
-      if (p.actionId === 'reaction.openPicker') {
-        setPickerVisible(p.messageId === message.messageId);
-      }
+    return engine.onKitEvent('emkit.plugin.reaction.openPicker', (payload) => {
+      const p = payload as { messageId?: string };
+      setPickerVisible(p.messageId === message.messageId);
     });
   }, [engine, message.messageId]);
 

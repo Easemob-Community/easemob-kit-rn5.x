@@ -2,6 +2,24 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.3.1] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.3.1`
+- **修改内容**：
+  1. **修复二期插件事件隔离与翻译收起再展开闭环**：
+     - `@emkit/react-native-reaction`（`packages/plugin-reaction`）与 `@emkit/react-native-translate`（`packages/plugin-translate`）改用插件专用内部事件（`emkit.plugin.reaction.openPicker`、`emkit.plugin.translate.visibility`），不再复用公开的 `EventNames.featureCustom`，彻底消除宿主（含 Demo）误弹「需接入原生能力」弹窗问题；
+     - `@emkit/react-native-translate` 在插件内同步维护译文收起态（`hiddenMessageIds`，登出时清空），点击译文卡片「收起」后再次长按该消息自动切回「翻译」且点击可直接重新展开译文。
+  2. **修复举报重复提示、话题消息会话隔离与页面导航细节**：
+     - `SdkAdapter.ts` 中 `Ops.messageReport` 在 RN SDK 未暴露原生 `reportMessage` 时静默降级成功，避免与 `builtin.report` 流程重复派发两次 `EventNames.feedback`；`builtin.report` 的 `report` 步骤补充异常兜底并派发错误 `feedback`；
+     - `SdkAdapter.ts` 发送群话题消息（`ext._isChatThread === 'true'`）时不再将 `threadId` 当作普通会话写入主会话列表，而是同步更新所属群话题的回复计数与最新预览；
+     - `ChatPage.tsx` 为引用回跳高亮定时器增加 `highlightTimerRef` 卸载清理，避免卸载后异步状态更新告警，并补充 `msg-row-<id>` `testID` 与选中高亮可访问性标记；
+     - `demo/App.tsx` 中 `CombineDetailPage` 返回时优先回到原消息所属聊天页。
+  3. **补充二期 8 项全链路互动 E2E 验收测试（`demo/__tests__/phase2.e2e.test.tsx`）**：
+     - 结合真实本地 `server-demo`（`http://127.0.0.1:3000`）与完整 Demo 组件树（含 `EmkitStackHost`、5 个内置插件、3 个外部插件包），端到端验证引用回复、消息编辑（含失败降级）、消息置顶、多选合并转发与批量删除、消息举报、表情回应、消息翻译（含 `translateProvider` 接管与 SDK 报错降级）及群话题全部 8 项闭环；
+     - 根包 `package.json` 的 Jest `moduleNameMapper` 补充 `react`、`react-native` 与 `@emkit/react-native/sdk` 单实例映射，根包（8 套件 61 用例）与 `demo/`（3 套件 6 用例）全量 `typecheck`、`test` 及 4 个包 `npm pack --dry-run` 零污染校验均通过。
+
 ## [0.3.0] - 2026-12-20
 
 - **修改人**：dujiepeng

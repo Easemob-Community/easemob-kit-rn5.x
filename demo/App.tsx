@@ -370,14 +370,24 @@ export default function App(): React.ReactElement {
             }
           />
         );
-      case 'combineDetail':
+      case 'combineDetail': {
+        const origMsg = dataLayer.findMessageById(overlay.messageId);
         return (
           <CombineDetailPage
             kit={demoKit}
             messageId={overlay.messageId}
-            onBack={() => setOverlay(null)}
+            onBack={() =>
+              origMsg
+                ? setOverlay({
+                    kind: 'chat',
+                    conversationId: origMsg.conversationId,
+                    type: origMsg.conversationType,
+                  })
+                : setOverlay(null)
+            }
           />
         );
+      }
       case 'threadList':
         return (
           <ThreadListPage

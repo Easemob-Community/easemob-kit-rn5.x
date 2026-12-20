@@ -1,6 +1,6 @@
 {
   "name": "@emkit/react-native",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "环信 UIKit 5.x React Native 组件库（二期完整版）",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -67,9 +67,12 @@
     ],
     "moduleNameMapper": {
       "^@emkit/react-native$": "<rootDir>/src/index.ts",
+      "^@emkit/react-native/sdk$": "<rootDir>/src/sdk/SdkAdapter.ts",
       "^@emkit/react-native-reaction$": "<rootDir>/packages/plugin-reaction/src/index.ts",
       "^@emkit/react-native-thread$": "<rootDir>/packages/plugin-thread/src/index.ts",
-      "^@emkit/react-native-translate$": "<rootDir>/packages/plugin-translate/src/index.ts"
+      "^@emkit/react-native-translate$": "<rootDir>/packages/plugin-translate/src/index.ts",
+      "^react$": "<rootDir>/node_modules/react",
+      "^react-native$": "<rootDir>/node_modules/react-native"
     },
     "testMatch": [
       "<rootDir>/__tests__/**/*.test.{ts,tsx}"

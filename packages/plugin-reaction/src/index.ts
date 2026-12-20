@@ -9,12 +9,14 @@ import React from 'react';
 import {
   ActionListIds,
   EmPlugin,
-  EventNames,
   Message,
   MessageLongPressActions,
   SlotIds,
 } from '@emkit/react-native';
 import ReactionBar from './ReactionBar';
+
+/** 插件内部事件名：展开指定消息的表情回应快捷选择器（不污染公开的 feature.custom 事件） */
+export const REACTION_OPEN_PICKER_EVENT = 'emkit.plugin.reaction.openPicker';
 
 /** 默认快捷表情列表 */
 export const DEFAULT_QUICK_EMOJIS: readonly string[] = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -38,7 +40,7 @@ export function createReactionPlugin(options: ReactionPluginOptions = {}): EmPlu
 
   return {
     id: 'plugin.reaction',
-    version: '0.3.0',
+    version: '0.3.1',
     requires: {
       kitVersion: '>=0.3.0',
     },
@@ -54,8 +56,8 @@ export function createReactionPlugin(options: ReactionPluginOptions = {}): EmPlu
             unavailableFeatureId: undefined,
             perform: () => {
               if (!message?.messageId) return;
-              api.emitKitEvent(EventNames.featureCustom, {
-                actionId: 'reaction.openPicker',
+              // 使用插件专用内部事件打开快捷表情选择器，避免触发宿主 feature.custom 占位弹窗
+              api.emitKitEvent(REACTION_OPEN_PICKER_EVENT, {
                 messageId: message.messageId,
                 conversationId: message.conversationId,
               });

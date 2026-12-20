@@ -10,10 +10,12 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import {
   EM_COLORS,
-  EventNames,
   KitEngine,
   Message,
 } from '@emkit/react-native';
+
+/** 与插件 index.ts 共享的内部可见性事件名 */
+const TRANSLATE_VISIBILITY_EVENT = 'emkit.plugin.translate.visibility';
 
 export interface TranslationCardProps {
   /** Kit 引擎实例 */
@@ -34,11 +36,12 @@ export default function TranslationCard({
   }, [message.translation?.translatedText, message.translation?.languageCode]);
 
   useEffect(() => {
-    return engine.onKitEvent(EventNames.featureCustom, (payload) => {
-      const p = payload as { actionId?: string; messageId?: string };
-      if (p.actionId === 'translate.hide' && p.messageId === message.messageId) {
+    return engine.onKitEvent(TRANSLATE_VISIBILITY_EVENT, (payload) => {
+      const p = payload as { action?: 'show' | 'hide'; messageId?: string };
+      if (p.messageId !== message.messageId) return;
+      if (p.action === 'hide') {
         setHidden(true);
-      } else if (p.actionId === 'translate.show' && p.messageId === message.messageId) {
+      } else if (p.action === 'show') {
         setHidden(false);
       }
     });
@@ -49,13 +52,23 @@ export default function TranslationCard({
     return null;
   }
 
+  /** 收起译文卡片并通知插件同步状态，便于再次长按时重新展开 */
+  const handleHide = () => {
+    setHidden(true);
+    engine.emitKitEvent(TRANSLATE_VISIBILITY_EVENT, {
+      action: 'hide',
+      conversationId: message.conversationId,
+      messageId: message.messageId,
+    });
+  };
+
   return (
     <View style={styles.card} testID={`translation-card-${message.messageId}`}>
       <View style={styles.header}>
         <Text style={styles.langTag}>译文 · {translation.languageCode}</Text>
         <TouchableOpacity
           testID={`translation-hide-${message.messageId}`}
-          onPress={() => setHidden(true)}
+          onPress={handleHide}
         >
           <Text style={styles.hideBtn}>收起</Text>
         </TouchableOpacity>

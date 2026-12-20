@@ -729,22 +729,41 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
             serverKitMsg.ext = { ...serverKitMsg.ext, ...processed.ext };
           }
           dataLayer.confirmMessage(sdkMsg.localMsgId, convKey, serverKitMsg);
-          // 同步更新会话最后一条消息
-          const existingConv = dataLayer.getConversation(
-            processed.conversationType,
-            processed.conversationId,
-          );
-          dataLayer.upsertConversation({
-            conversationId: processed.conversationId,
-            type: processed.conversationType,
-            unreadCount: existingConv?.unreadCount ?? 0,
-            lastMessage: serverKitMsg,
-            lastMessageAt: serverKitMsg.timestamp,
-            isPinned: existingConv?.isPinned ?? false,
-            isMuted: existingConv?.isMuted ?? false,
-            name: existingConv?.name,
-            avatarUrl: existingConv?.avatarUrl,
-          });
+          // 话题消息不写入主会话列表，改为同步刷新所属群话题概览
+          if (processed.ext?._isChatThread === 'true') {
+            const parentGroupId = processed.ext?._parentGroupId;
+            if (parentGroupId) {
+              const existingThread = dataLayer
+                .getGroupThreads(parentGroupId)
+                .find((t) => t.threadId === processed.conversationId);
+              if (existingThread) {
+                dataLayer.upsertGroupThread({
+                  ...existingThread,
+                  messageCount: existingThread.messageCount + 1,
+                  lastMessagePreview: serverKitMsg.text || `[${serverKitMsg.type}]`,
+                  lastMessageFrom: serverKitMsg.from,
+                  lastMessageAt: serverKitMsg.timestamp,
+                });
+              }
+            }
+          } else {
+            // 同步更新普通会话最后一条消息
+            const existingConv = dataLayer.getConversation(
+              processed.conversationType,
+              processed.conversationId,
+            );
+            dataLayer.upsertConversation({
+              conversationId: processed.conversationId,
+              type: processed.conversationType,
+              unreadCount: existingConv?.unreadCount ?? 0,
+              lastMessage: serverKitMsg,
+              lastMessageAt: serverKitMsg.timestamp,
+              isPinned: existingConv?.isPinned ?? false,
+              isMuted: existingConv?.isMuted ?? false,
+              name: existingConv?.name,
+              avatarUrl: existingConv?.avatarUrl,
+            });
+          }
           resolve({ message: serverKitMsg });
         },
         onError: (_localId: string, error: { description?: string }) => {
@@ -1280,19 +1299,13 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
     return { messages: originals.map(sdkMsgToKit) };
   });
 
-  /** 举报违规消息（RN SDK 5.1.0 未暴露原生 reportMessage 时优雅降级并支持宿主 override） */
+  /** 举报违规消息（RN SDK 5.1.0 未暴露原生 reportMessage 时静默降级，由 builtin.report 统一发出 feedback，亦支持宿主 override） */
   engine.register(Ops.messageReport, async ({ messageId, tag, reason }) => {
     const manager = sdkClient.chatManager as unknown as {
       reportMessage?: (params: { msgId: string; tag: string; reason: string }) => Promise<void>;
     };
     if (typeof manager.reportMessage === 'function') {
       await manager.reportMessage({ msgId: messageId, tag, reason: reason ?? '' });
-    } else {
-      engine.emitKitEvent(EventNames.feedback, {
-        kind: 'info',
-        messageKey: 'report.submitted',
-        message: `已记录举报（分类：${tag}）`,
-      });
     }
   });
 

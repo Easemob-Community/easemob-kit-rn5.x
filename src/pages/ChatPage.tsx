@@ -264,6 +264,8 @@ export default function ChatPage({
   const [downloadedIds, setDownloadedIds] = useState<Record<string, boolean>>({});
   // 语音自动停止播放定时器引用
   const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 引用回跳高亮自动取消定时器引用
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 消息列表 FlatList 引用（用于点击引用块滚动定位原消息）
   const listRef = useRef<FlatList<Message>>(null);
   // 引用跳转后短时高亮的目标消息 ID
@@ -321,9 +323,13 @@ export default function ChatPage({
       const p = payload as { conversationId?: string; messageId?: string };
       if (p.conversationId && p.conversationId !== conversationId) return;
       if (!p.messageId) return;
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
       setHighlightedMsgId(p.messageId);
-      setTimeout(() => {
+      highlightTimerRef.current = setTimeout(() => {
         setHighlightedMsgId((curr) => (curr === p.messageId ? null : curr));
+        highlightTimerRef.current = null;
       }, 1800);
     });
 
@@ -335,6 +341,10 @@ export default function ChatPage({
       if (voiceTimerRef.current) {
         clearTimeout(voiceTimerRef.current);
         voiceTimerRef.current = null;
+      }
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
       }
     };
   }, [kit, conversationId]);
@@ -787,6 +797,8 @@ export default function ChatPage({
                 )}
 
                 <View
+                  testID={`msg-row-${item.messageId}`}
+                  accessibilityState={{ selected: isHighlighted }}
                   style={[
                     styles.msgRow,
                     isSelf && styles.msgRowSelf,
