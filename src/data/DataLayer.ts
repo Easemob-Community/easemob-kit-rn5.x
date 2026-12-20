@@ -14,6 +14,7 @@
  */
 
 import {
+  ChatThreadInfo,
   ContactRequest,
   ContactRequestStatus,
   Conversation,
@@ -22,6 +23,9 @@ import {
   GroupMember,
   Message,
   MessageStatus,
+  PinnedMessageInfo,
+  ReactionItem,
+  TranslationResult,
   User,
 } from '../core/models';
 
@@ -72,6 +76,12 @@ export class DataLayer {
   /** 用户资料缓存：userId -> User */
   private _users = new Map<string, User>();
 
+  /** 会话置顶消息表：convKey -> PinnedMessageInfo[]（按 pinnedAt 降序） */
+  private _pinnedMessages = new Map<string, PinnedMessageInfo[]>();
+
+  /** 群话题表：groupId -> Map<threadId, ChatThreadInfo> */
+  private _threads = new Map<string, Map<string, ChatThreadInfo>>();
+
   /** 各类订阅者集合 */
   private _convSubs = new Set<(convs: Conversation[]) => void>();
   private _msgSubs = new Map<string, Set<(msgs: Message[]) => void>>();
@@ -80,6 +90,8 @@ export class DataLayer {
   private _groupSubs = new Set<(groups: Group[]) => void>();
   private _groupMemberSubs = new Map<string, Set<(members: GroupMember[]) => void>>();
   private _userSubs = new Set<(users: Map<string, User>) => void>();
+  private _pinnedSubs = new Map<string, Set<(items: PinnedMessageInfo[]) => void>>();
+  private _threadSubs = new Map<string, Set<(items: ChatThreadInfo[]) => void>>();
 
   /** 当前正在查看的会话键（用于自动清零未读） */
   private _openConvKey: string | null = null;
@@ -262,6 +274,224 @@ export class DataLayer {
     return [...(this._windows.get(convKey) ?? [])];
   }
 
+  // ---- 二期消息状态幂等更新（编辑 / 置顶 / 表情回应 / 话题 / 译文） ----
+
+  /** 内部辅助：按 messageId 查找并原地替换消息，随后通知对应会话订阅者 */
+  private _mutateMessage(
+    messageId: string,
+    updater: (msg: Message) => Message,
+  ): Message | undefined {
+    for (const [key, win] of this._windows.entries()) {
+      const idx = win.findIndex((m) => m.messageId === messageId || m.localId === messageId);
+      if (idx >= 0) {
+        const updated = updater(win[idx]!);
+        win[idx] = updated;
+        this._notifyMsgSubs(key);
+        // 若该消息正好是会话的最后一条消息，同步更新会话预览
+        const conv = this._convStore.get(key);
+        if (conv?.lastMessage && conv.lastMessage.messageId === updated.messageId) {
+          this._convStore.set(key, { ...conv, lastMessage: updated });
+          this._notifyConvSubs();
+        }
+        return updated;
+      }
+    }
+    return undefined;
+  }
+
+  /** 更新已编辑消息的正文与编辑时间戳 */
+  updateMessageText(messageId: string, text: string, editedAt: number = Date.now()): Message | undefined {
+    return this._mutateMessage(messageId, (m) => ({
+      ...m,
+      text,
+      isEdited: true,
+      editedAt,
+    }));
+  }
+
+  /** 更新单条消息的表情回应列表 */
+  updateMessageReactions(messageId: string, reactions: ReactionItem[]): Message | undefined {
+    return this._mutateMessage(messageId, (m) => ({
+      ...m,
+      reactions: [...reactions],
+    }));
+  }
+
+  /** 增量切换单条消息上的某个表情回应（用于乐观更新或增量回调） */
+  toggleMessageReaction(
+    messageId: string,
+    reaction: string,
+    added: boolean,
+    userId: string,
+  ): Message | undefined {
+    return this._mutateMessage(messageId, (m) => {
+      const current = [...(m.reactions ?? [])];
+      const idx = current.findIndex((r) => r.reaction === reaction);
+      if (added) {
+        if (idx >= 0) {
+          const item = current[idx]!;
+          const userSet = new Set(item.userList);
+          const alreadyIn = userSet.has(userId);
+          userSet.add(userId);
+          current[idx] = {
+            ...item,
+            count: alreadyIn ? item.count : item.count + 1,
+            isAddedBySelf: true,
+            userList: [...userSet],
+          };
+        } else {
+          current.push({
+            reaction,
+            count: 1,
+            isAddedBySelf: true,
+            userList: [userId],
+          });
+        }
+      } else if (idx >= 0) {
+        const item = current[idx]!;
+        const nextCount = Math.max(0, item.count - 1);
+        const nextUsers = item.userList.filter((u) => u !== userId);
+        if (nextCount === 0) {
+          current.splice(idx, 1);
+        } else {
+          current[idx] = {
+            ...item,
+            count: nextCount,
+            isAddedBySelf: false,
+            userList: nextUsers,
+          };
+        }
+      }
+      return { ...m, reactions: current };
+    });
+  }
+
+  /** 更新单条消息绑定的群话题概览 */
+  updateMessageThreadInfo(
+    messageId: string,
+    threadInfo: ChatThreadInfo | undefined,
+  ): Message | undefined {
+    return this._mutateMessage(messageId, (m) => ({
+      ...m,
+      threadInfo,
+    }));
+  }
+
+  /** 更新或清除单条消息的翻译结果缓存 */
+  setMessageTranslation(
+    messageId: string,
+    translation: TranslationResult | undefined,
+  ): Message | undefined {
+    return this._mutateMessage(messageId, (m) => ({
+      ...m,
+      translation,
+    }));
+  }
+
+  // ---- 会话置顶消息表 CRUD ----
+
+  /** 整体设置某会话的置顶消息列表（按 pinnedAt 降序） */
+  setPinnedMessages(convKey: string, items: PinnedMessageInfo[]): void {
+    const sorted = [...items].sort((a, b) => b.pinnedAt - a.pinnedAt);
+    this._pinnedMessages.set(convKey, sorted);
+    const pinnedSet = new Set(sorted.map((p) => p.messageId));
+    // 同步刷新消息窗口内每条消息的 isPinned 标记
+    const win = this._windows.get(convKey);
+    if (win) {
+      let changed = false;
+      for (let i = 0; i < win.length; i++) {
+        const m = win[i]!;
+        const shouldPin = pinnedSet.has(m.messageId);
+        if (Boolean(m.isPinned) !== shouldPin) {
+          win[i] = { ...m, isPinned: shouldPin };
+          changed = true;
+        }
+      }
+      if (changed) this._notifyMsgSubs(convKey);
+    }
+    this._notifyPinnedSubs(convKey);
+  }
+
+  /** 幂等写入单条置顶消息记录 */
+  pinMessage(convKey: string, info: PinnedMessageInfo): void {
+    const list = [...(this._pinnedMessages.get(convKey) ?? [])];
+    const idx = list.findIndex((p) => p.messageId === info.messageId);
+    if (idx >= 0) {
+      list[idx] = info;
+    } else {
+      list.push(info);
+    }
+    list.sort((a, b) => b.pinnedAt - a.pinnedAt);
+    this._pinnedMessages.set(convKey, list);
+    this._mutateMessage(info.messageId, (m) => ({ ...m, isPinned: true }));
+    this._notifyPinnedSubs(convKey);
+  }
+
+  /** 移除单条置顶消息记录 */
+  unpinMessage(convKey: string, messageId: string): void {
+    const list = [...(this._pinnedMessages.get(convKey) ?? [])];
+    const next = list.filter((p) => p.messageId !== messageId);
+    this._pinnedMessages.set(convKey, next);
+    this._mutateMessage(messageId, (m) => ({ ...m, isPinned: false }));
+    this._notifyPinnedSubs(convKey);
+  }
+
+  /** 获取某会话的置顶消息列表快照 */
+  getPinnedMessages(convKey: string): PinnedMessageInfo[] {
+    return [...(this._pinnedMessages.get(convKey) ?? [])];
+  }
+
+  // ---- 群话题列表 CRUD ----
+
+  /** 整体设置或合并某群的话题列表 */
+  setGroupThreads(groupId: string, threads: ChatThreadInfo[], replace = true): void {
+    if (replace || !this._threads.has(groupId)) {
+      this._threads.set(groupId, new Map());
+    }
+    const map = this._threads.get(groupId)!;
+    for (const t of threads) {
+      map.set(t.threadId, { ...map.get(t.threadId), ...t });
+      if (t.messageId) {
+        this.updateMessageThreadInfo(t.messageId, map.get(t.threadId));
+      }
+    }
+    this._notifyThreadSubs(groupId);
+  }
+
+  /** 幂等写入或更新单个群话题 */
+  upsertGroupThread(thread: ChatThreadInfo): void {
+    if (!this._threads.has(thread.parentId)) {
+      this._threads.set(thread.parentId, new Map());
+    }
+    const map = this._threads.get(thread.parentId)!;
+    const merged: ChatThreadInfo = { ...map.get(thread.threadId), ...thread };
+    map.set(thread.threadId, merged);
+    if (merged.messageId) {
+      this.updateMessageThreadInfo(merged.messageId, merged);
+    }
+    this._notifyThreadSubs(thread.parentId);
+  }
+
+  /** 删除单个群话题（如话题解散） */
+  removeGroupThread(groupId: string, threadId: string): void {
+    const map = this._threads.get(groupId);
+    const existing = map?.get(threadId);
+    if (map) {
+      map.delete(threadId);
+    }
+    if (existing?.messageId) {
+      this.updateMessageThreadInfo(existing.messageId, undefined);
+    }
+    this._notifyThreadSubs(groupId);
+  }
+
+  /** 获取某群话题列表快照（按创建时间降序） */
+  getGroupThreads(groupId: string): ChatThreadInfo[] {
+    return [...(this._threads.get(groupId)?.values() ?? [])].sort(
+      (a, b) => (b.lastMessageAt ?? b.createdAt) - (a.lastMessageAt ?? a.createdAt),
+    );
+  }
+
   // ---- 联系人与好友申请 CRUD ----
 
   /** 整体设置联系人列表 */
@@ -438,6 +668,22 @@ export class DataLayer {
     return () => this._userSubs.delete(cb);
   }
 
+  /** 订阅指定会话的置顶消息列表 */
+  subscribePinnedMessages(convKey: string, cb: (items: PinnedMessageInfo[]) => void): () => void {
+    cb(this.getPinnedMessages(convKey));
+    if (!this._pinnedSubs.has(convKey)) this._pinnedSubs.set(convKey, new Set());
+    this._pinnedSubs.get(convKey)!.add(cb);
+    return () => this._pinnedSubs.get(convKey)?.delete(cb);
+  }
+
+  /** 订阅指定群组的话题列表 */
+  subscribeGroupThreads(groupId: string, cb: (items: ChatThreadInfo[]) => void): () => void {
+    cb(this.getGroupThreads(groupId));
+    if (!this._threadSubs.has(groupId)) this._threadSubs.set(groupId, new Set());
+    this._threadSubs.get(groupId)!.add(cb);
+    return () => this._threadSubs.get(groupId)?.delete(cb);
+  }
+
   // ---- 登出清空（不清空宿主注册的订阅者引用） ----
 
   clear(): void {
@@ -448,12 +694,16 @@ export class DataLayer {
     this._groups.clear();
     this._groupMembers.clear();
     this._users.clear();
+    this._pinnedMessages.clear();
+    this._threads.clear();
     this._openConvKey = null;
     this._notifyConvSubs();
     this._notifyContactSubs();
     this._notifyRequestSubs();
     this._notifyGroupSubs();
     this._notifyUserSubs();
+    for (const key of this._pinnedSubs.keys()) this._notifyPinnedSubs(key);
+    for (const gid of this._threadSubs.keys()) this._notifyThreadSubs(gid);
   }
 
   // ---- 内部通知 ----
@@ -491,5 +741,15 @@ export class DataLayer {
   private _notifyUserSubs(): void {
     const snapshot = new Map(this._users);
     for (const cb of this._userSubs) cb(snapshot);
+  }
+
+  private _notifyPinnedSubs(convKey: string): void {
+    const items = this.getPinnedMessages(convKey);
+    for (const cb of this._pinnedSubs.get(convKey) ?? []) cb(items);
+  }
+
+  private _notifyThreadSubs(groupId: string): void {
+    const items = this.getGroupThreads(groupId);
+    for (const cb of this._threadSubs.get(groupId) ?? []) cb(items);
   }
 }

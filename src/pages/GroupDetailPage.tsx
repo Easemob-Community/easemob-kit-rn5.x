@@ -6,13 +6,20 @@
  * - 危险操作（退出群聊 / 解散群聊）均配备 Alert 二次确认弹窗
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import EmAvatar from '../components/EmAvatar';
 import EmNavBar from '../components/EmNavBar';
 import { KitEngine } from '../core/engine';
 import { groupMemberTap } from '../core/ops';
-import { Intents, Ops } from '../generated/catalog';
+import type { EmActionItem } from '../core/plugin';
+import {
+  ActionListIds,
+  GroupDetailActionsActions,
+  Intents,
+  Ops,
+  PageIds,
+} from '../generated/catalog';
 import { EM_COLORS } from '../theme';
 
 export interface GroupDetailPageProps {
@@ -42,6 +49,24 @@ export default function GroupDetailPage({
   onExited,
 }: GroupDetailPageProps): React.ReactElement {
   const title = groupName || groupId;
+
+  // 通过 groupDetail.actions 扩展点解析群详情扩展条目（如 plugin.thread 提供的「群话题」入口）
+  const extraActions = useMemo<EmActionItem[]>(() => {
+    const defaults: EmActionItem[] = [
+      {
+        id: GroupDetailActionsActions.thread,
+        label: '群话题',
+        visible: false,
+        perform: () => void kit.intents.emit(Intents.groupDetailThreadsTap, { groupId }),
+      },
+    ];
+    return kit.resolveActions(
+      ActionListIds.groupDetailActions,
+      { groupId },
+      defaults,
+      PageIds.groupDetail,
+    );
+  }, [kit, groupId]);
 
   /** 危险操作二次确认：退出群聊 */
   const handleLeaveGroup = () => {
@@ -110,13 +135,24 @@ export default function GroupDetailPage({
           <Text style={styles.chevron}>›</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.row, styles.rowLast]}
+          style={[styles.row, extraActions.length === 0 && styles.rowLast]}
           testID="group-members-entry"
           onPress={() => void kit.intents.emit(Intents.groupDetailMembersTap, { groupId })}
         >
           <Text style={styles.rowLabel}>查看全部群成员</Text>
           <Text style={styles.chevron}>›</Text>
         </TouchableOpacity>
+        {extraActions.map((act, idx) => (
+          <TouchableOpacity
+            key={act.id}
+            style={[styles.row, idx === extraActions.length - 1 && styles.rowLast]}
+            testID={`group-detail-action-${act.id}`}
+            onPress={() => void act.perform()}
+          >
+            <Text style={styles.rowLabel}>{act.label}</Text>
+            <Text style={styles.chevron}>›</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       <View style={styles.actions}>

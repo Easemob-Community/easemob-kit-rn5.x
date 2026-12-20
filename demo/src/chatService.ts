@@ -26,6 +26,9 @@ import {
   logoutKit,
   setupKit,
 } from '@emkit/react-native/sdk';
+import { createReactionPlugin } from '@emkit/react-native-reaction';
+import { createThreadPlugin } from '@emkit/react-native-thread';
+import { createTranslatePlugin } from '@emkit/react-native-translate';
 import { APP_SERVER_BASE, EASEMOB_APP_KEY } from './easemobConfig';
 import LocationMapBubble from './LocationMapBubble';
 
@@ -278,6 +281,12 @@ export async function initDemoKit(passwordProvider: () => string): Promise<{
   );
 
   const dataLayer = setupKit(demoKit, client, {
+    // 显式注入 3 个独立外部二期插件包：表情回应、群话题、消息翻译
+    plugins: [
+      createReactionPlugin(),
+      createThreadPlugin(),
+      createTranslatePlugin(),
+    ],
     tokenProvider: async (userId: string) => {
       if (_cachedEasemobToken && _cachedEasemobToken.userId === userId) {
         const token = _cachedEasemobToken.token;
@@ -298,6 +307,24 @@ export async function initDemoKit(passwordProvider: () => string): Promise<{
       const res = await loginToAppServer(userId, passwordProvider());
       return { token: res.token };
     },
+  });
+
+  // 翻译插件优先走环信 SDK 原生翻译，未开通翻译服务时优雅回退示例译文方便演示
+  demoKit.intercept(Ops.messageTranslate, async (input, next) => {
+    try {
+      return await next(input);
+    } catch {
+      const targetLang = input.targetLanguages[0] || 'zh-Hans';
+      const orig = dataLayer.findMessageById(input.messageId);
+      const sourceText = orig?.text ?? '';
+      return {
+        result: {
+          messageId: input.messageId,
+          languageCode: targetLang,
+          translatedText: sourceText ? `[示例译文·${targetLang}] ${sourceText}` : '[示例译文]',
+        },
+      };
+    }
   });
 
   // 宿主覆盖 contact.searchUser，对接 server-demo 真模糊搜索接口

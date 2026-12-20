@@ -36,6 +36,7 @@ export type {
   ActionListCustomizer,
   MessageRenderer,
   SlotRenderer,
+  PluginPageFactory,
   EmPluginApi,
   EmPluginRequires,
   EmPlugin,
@@ -50,6 +51,19 @@ export {
   createAllBuiltinPlugins,
   registerPhase1CoreOpsAndFlows,
 } from './plugins/builtinPlugins';
+
+export {
+  createBuiltinQuotePlugin,
+  createBuiltinEditPlugin,
+  createBuiltinPinPlugin,
+  createBuiltinForwardPlugin,
+  createBuiltinReportPlugin,
+  createPhase2BuiltinPlugins,
+  resolveMessageQuote,
+  QUOTE_STATE_CHANGED_EVENT,
+  EDIT_MODAL_OPEN_EVENT,
+  MULTI_SELECT_ENTER_EVENT,
+} from './plugins/phase2BuiltinPlugins';
 
 export { contactSendRequest, groupMemberTap, FakeSdk } from './core/ops';
 export type { ContactAddData, FakeSdkCall } from './core/ops';
@@ -133,6 +147,14 @@ export { default as MemberSelectPage } from './pages/MemberSelectPage';
 export { default as GroupInfoFormPage } from './pages/GroupInfoFormPage';
 export { default as LocationExamplePage } from './pages/LocationExamplePage';
 export { default as ConfirmDialogPage } from './pages/ConfirmDialogPage';
+export { default as PinnedMessagesPage } from './pages/PinnedMessagesPage';
+export type { PinnedMessagesPageProps } from './pages/PinnedMessagesPage';
+export { default as ForwardTargetPage } from './pages/ForwardTargetPage';
+export type { ForwardTargetPageProps, ForwardTargetCandidate } from './pages/ForwardTargetPage';
+export { default as CombineDetailPage } from './pages/CombineDetailPage';
+export type { CombineDetailPageProps } from './pages/CombineDetailPage';
+export { default as ReportMessagePage, DEFAULT_REPORT_TAGS } from './pages/ReportMessagePage';
+export type { ReportMessagePageProps, ReportMessageResult } from './pages/ReportMessagePage';
 export {
   EmNavBar,
   EmBackIcon,

@@ -14,6 +14,8 @@
 
 import { EmFlow, KitEngine, StepResult } from '../core/engine';
 import type { EmPlugin } from '../core/plugin';
+import type { DataLayer } from '../data/DataLayer';
+import { createPhase2BuiltinPlugins } from './phase2BuiltinPlugins';
 import {
   BuiltinPluginIds,
   CandidateSource,
@@ -887,13 +889,14 @@ export function registerPhase1CoreOpsAndFlows(engine: KitEngine): void {
   );
 }
 
-/** 创建一期全部内置插件数组 */
-export function createAllBuiltinPlugins(engine: KitEngine): EmPlugin[] {
+/** 创建全部内置插件数组（一期 5 个 + 二期 5 个，均支持宿主 replaces 替换） */
+export function createAllBuiltinPlugins(engine: KitEngine, dataLayer?: DataLayer): EmPlugin[] {
   return [
     createBuiltinLocationPlugin(engine),
     createBuiltinCardPlugin(engine),
     createBuiltinFilePlugin(engine),
     createBuiltinMediaPlugin(engine),
     createBuiltinVoicePlugin(engine),
+    ...createPhase2BuiltinPlugins(engine, dataLayer),
   ];
 }

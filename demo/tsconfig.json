@@ -6,6 +6,7 @@
     "jsx": "react-native",
     "strict": true,
     "esModuleInterop": true,
+    "preserveSymlinks": true,
     "skipLibCheck": true,
     "noEmit": true
   },

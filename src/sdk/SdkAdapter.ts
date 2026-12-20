@@ -12,6 +12,7 @@
 
 import {
   ChatClient,
+  ChatCombineMessageBody,
   ChatContactEventListener,
   ChatConversationType,
   ChatCustomMessageBody,
@@ -27,7 +28,11 @@ import {
   ChatMessageChatType,
   ChatMessageDirection,
   ChatMessageEventListener,
+  ChatMessageReaction,
+  ChatMessageReactionEvent,
   ChatMessageStatus,
+  ChatMessageThread,
+  ChatMessageThreadEvent,
   ChatMessageType,
   ChatPushRemindType,
   ChatRecalledMessageInfo,
@@ -43,6 +48,7 @@ import { KitConfig, KitEngine } from '../core/engine';
 import type { EmPlugin } from '../core/plugin';
 import { DataLayer } from '../data/DataLayer';
 import {
+  ChatThreadInfo,
   ConnectionState,
   ContactRequestStatus,
   Conversation,
@@ -64,6 +70,10 @@ import {
   MessageStatus,
   MessageType,
   Ops,
+  PinnedMessageInfo,
+  QuoteRef,
+  ReactionItem,
+  TranslationResult,
   User,
 } from '../generated/catalog';
 import {
@@ -139,6 +149,8 @@ function sdkMsgTypeToKit(sdkMsg: ChatMessage): MessageType {
       return MessageType.Location;
     case ChatMessageType.CUSTOM:
       return MessageType.UserCard;
+    case ChatMessageType.COMBINE:
+      return MessageType.Combine;
     default:
       return MessageType.Text;
   }
@@ -170,16 +182,76 @@ function sdkRoleToKit(role: ChatGroupPermissionType): GroupMemberRole {
   }
 }
 
-/** 将 SDK attributes 安全规范为 Record<string, string> */
+/** 将 SDK attributes 安全规范为 Record<string, string>（对象自动 JSON 序列化保留） */
 function normalizeExt(attrs?: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
   if (!attrs) return out;
   for (const [k, v] of Object.entries(attrs)) {
     if (v !== undefined && v !== null) {
-      out[k] = typeof v === 'string' ? v : String(v);
+      if (typeof v === 'string') {
+        out[k] = v;
+      } else if (typeof v === 'object') {
+        try {
+          out[k] = JSON.stringify(v);
+        } catch {
+          out[k] = String(v);
+        }
+      } else {
+        out[k] = String(v);
+      }
     }
   }
   return out;
+}
+
+/** 从消息扩展字段解析引用回复元数据（ext.msgQuote） */
+export function parseQuoteFromExt(ext?: Record<string, string>): QuoteRef | undefined {
+  const raw = ext?.msgQuote;
+  if (!raw) return undefined;
+  try {
+    const obj = JSON.parse(raw) as Partial<QuoteRef> & {
+      msgID?: string;
+      msgType?: string;
+    };
+    const msgId = obj.msgId || obj.msgID;
+    if (!msgId) return undefined;
+    return {
+      msgId: String(msgId),
+      msgSender: String(obj.msgSender ?? ''),
+      msgType: (obj.msgType as MessageType) || MessageType.Text,
+      msgPreview: String(obj.msgPreview ?? ''),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** 将 SDK ChatMessageReaction 转为定稿 ReactionItem */
+function sdkReactionToKit(r: ChatMessageReaction): ReactionItem {
+  return {
+    reaction: r.reaction,
+    count: r.count,
+    isAddedBySelf: Boolean(r.isAddedBySelf),
+    userList: [...(r.userList ?? [])],
+  };
+}
+
+/** 将 SDK ChatMessageThread 转为定稿 ChatThreadInfo */
+function sdkThreadToKit(t: ChatMessageThread): ChatThreadInfo {
+  const lastMsg = t.lastMessage ? sdkMsgToKit(t.lastMessage) : undefined;
+  return {
+    threadId: t.threadId,
+    threadName: t.threadName,
+    parentId: t.parentId,
+    messageId: t.msgId,
+    ownerId: t.owner,
+    messageCount: t.msgCount ?? 0,
+    memberCount: t.memberCount ?? 0,
+    createdAt: t.createAt ?? Date.now(),
+    lastMessagePreview: lastMsg?.text || (lastMsg ? `[${lastMsg.type}]` : undefined),
+    lastMessageFrom: lastMsg?.from,
+    lastMessageAt: lastMsg?.timestamp,
+  };
 }
 
 /** 判断消息类型是否属于带附件上传的消息（图片、视频、文件、语音） */
@@ -221,12 +293,47 @@ export function sdkMsgToKit(sdkMsg: ChatMessage): Message {
     ext,
   };
 
-  // 按消息体类型提取详细内容
+  // 解析引用回复元数据（ext.msgQuote）
+  const parsedQuote = parseQuoteFromExt(ext);
+  if (parsedQuote) {
+    base.quote = parsedQuote;
+  }
+
+  // 解析编辑态（lastModifyTime > 0 或 modifyCount > 0 视为已编辑）
   const body = sdkMsg.body;
   if (!body) return base;
+  if (body.lastModifyTime && body.lastModifyTime > 0) {
+    base.isEdited = true;
+    base.editedAt = body.lastModifyTime;
+  }
 
   if (body.type === ChatMessageType.TXT) {
-    base.text = (body as ChatTextMessageBody).content;
+    const txtBody = body as ChatTextMessageBody;
+    base.text = txtBody.content;
+    // 若 SDK 文本消息体已携带译文映射，提取首个译文结果
+    if (txtBody.translations && typeof txtBody.translations === 'object') {
+      const entries = Object.entries(txtBody.translations as Record<string, string>);
+      if (entries.length > 0) {
+        const [languageCode, translatedText] = entries[0]!;
+        if (translatedText) {
+          base.translation = {
+            messageId: base.messageId,
+            languageCode,
+            translatedText,
+          };
+        }
+      }
+    }
+  } else if (body.type === ChatMessageType.COMBINE) {
+    const combine = body as ChatCombineMessageBody;
+    base.combine = {
+      title: combine.title || '聊天记录',
+      summary: combine.summary || '',
+      compatibleText: combine.compatibleText,
+      remoteUrl: combine.remotePath,
+      secret: combine.secret,
+      localPath: combine.localPath,
+    };
   } else if (body.type === ChatMessageType.IMAGE) {
     const img = body as ChatImageMessageBody;
     base.attachment = {
@@ -362,16 +469,33 @@ function kitMsgToSdk(kitMsg: Message): ChatMessage {
           nickname: kitMsg.card?.nickname ?? '',
           avatarUrl: kitMsg.card?.avatarUrl ?? '',
         },
+        isChatThread: kitMsg.ext?._isChatThread === 'true',
       });
       break;
+    case MessageType.Combine: {
+      const idsRaw = kitMsg.ext?._combineMsgIds;
+      const msgIds = idsRaw ? idsRaw.split(',').filter(Boolean) : [];
+      sdkMsg = ChatMessage.createCombineMessage(kitMsg.to, msgIds, sdkChatType, {
+        title: kitMsg.combine?.title || '聊天记录',
+        summary: kitMsg.combine?.summary || '',
+        compatibleText: kitMsg.combine?.compatibleText || '您的客户端暂不支持查看合并转发消息',
+        isChatThread: kitMsg.ext?._isChatThread === 'true',
+      });
+      break;
+    }
     case MessageType.Text:
     default:
-      sdkMsg = ChatMessage.createTextMessage(kitMsg.to, kitMsg.text ?? '', sdkChatType);
+      sdkMsg = ChatMessage.createTextMessage(kitMsg.to, kitMsg.text ?? '', sdkChatType, {
+        isChatThread: kitMsg.ext?._isChatThread === 'true',
+      });
       break;
   }
 
-  // 合并扩展字段
+  // 合并扩展字段（自动同步 quote 到 ext.msgQuote）
   const attrs: Record<string, string> = { ...(kitMsg.ext ?? {}) };
+  if (kitMsg.quote && !attrs.msgQuote) {
+    attrs.msgQuote = JSON.stringify(kitMsg.quote);
+  }
   if (kitMsg.type === MessageType.Location) {
     attrs.coordType = attrs.coordType || 'gcj02';
     if (kitMsg.location?.name) {
@@ -978,6 +1102,366 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
       { groupId, userId: newOwnerId, role: GroupMemberRole.Owner },
     ]);
   });
+
+  // ==================== 6. 二期消息增强 Op ====================
+
+  /** 编辑已发送文本消息 */
+  engine.register(Ops.messageEdit, async ({ messageId, text }) => {
+    const newBody = new ChatTextMessageBody({ content: text });
+    const updatedSdkMsg = await sdkClient.chatManager.modifyMsgBody({
+      msgId: messageId,
+      body: newBody,
+    });
+    const editedAt = updatedSdkMsg.body?.lastModifyTime || Date.now();
+    const updatedKit =
+      dataLayer.updateMessageText(messageId, text, editedAt) ?? sdkMsgToKit(updatedSdkMsg);
+    engine.emitKitEvent(EventNames.messageEdited, {
+      conversationId: updatedKit.conversationId,
+      messageId: updatedKit.messageId,
+      text,
+      editedAt,
+    });
+    return { message: updatedKit };
+  });
+
+  /** 置顶消息 */
+  engine.register(Ops.messagePin, async ({ messageId }) => {
+    await sdkClient.chatManager.pinMessage(messageId);
+    const cached = dataLayer.findMessageById(messageId);
+    const now = Date.now();
+    const info: PinnedMessageInfo = {
+      messageId,
+      conversationId: cached?.conversationId ?? '',
+      operatorId: state.currentUserId ?? '',
+      pinnedAt: now,
+    };
+    if (cached) {
+      const convKey = dataLayer.convKey(cached.conversationType, cached.conversationId);
+      dataLayer.pinMessage(convKey, info);
+    }
+    engine.emitKitEvent(EventNames.messagePinnedChanged, {
+      conversationId: info.conversationId,
+      messageId,
+      pinned: true,
+      operatorId: info.operatorId,
+      timestamp: now,
+    });
+    return { info };
+  });
+
+  /** 取消置顶消息 */
+  engine.register(Ops.messageUnpin, async ({ messageId }) => {
+    await sdkClient.chatManager.unpinMessage(messageId);
+    const cached = dataLayer.findMessageById(messageId);
+    const now = Date.now();
+    if (cached) {
+      const convKey = dataLayer.convKey(cached.conversationType, cached.conversationId);
+      dataLayer.unpinMessage(convKey, messageId);
+    }
+    engine.emitKitEvent(EventNames.messagePinnedChanged, {
+      conversationId: cached?.conversationId ?? '',
+      messageId,
+      pinned: false,
+      operatorId: state.currentUserId ?? '',
+      timestamp: now,
+    });
+  });
+
+  /** 加载会话置顶消息列表 */
+  engine.register(Ops.messageLoadPinned, async ({ conversationId, type }) => {
+    const sdkMsgs = await sdkClient.chatManager.fetchPinnedMessages(
+      conversationId,
+      toSdkConvType(type),
+    );
+    const items: PinnedMessageInfo[] = [];
+    for (const sdkMsg of sdkMsgs) {
+      const kitMsg = sdkMsgToKit(sdkMsg);
+      kitMsg.isPinned = true;
+      dataLayer.upsertMessage(kitMsg);
+      let operatorId = '';
+      let pinnedAt = sdkMsg.serverTime || Date.now();
+      try {
+        const pinInfo = await sdkClient.chatManager.getMessagePinInfo(sdkMsg.msgId);
+        if (pinInfo) {
+          operatorId = pinInfo.operatorId || '';
+          pinnedAt = pinInfo.pinTime || pinnedAt;
+        }
+      } catch {
+        // 获取置顶详情失败时降级使用消息时间
+      }
+      items.push({
+        messageId: sdkMsg.msgId,
+        conversationId,
+        operatorId,
+        pinnedAt,
+      });
+    }
+    const convKey = dataLayer.convKey(type, conversationId);
+    dataLayer.setPinnedMessages(convKey, items);
+    return { items };
+  });
+
+  /** 逐条转发消息到多个目标会话 */
+  engine.register(Ops.messageForward, async ({ messageIds, targets }) => {
+    const sentMessages: Message[] = [];
+    for (const target of targets) {
+      for (const msgId of messageIds) {
+        const orig = dataLayer.findMessageById(msgId);
+        if (!orig) continue;
+        const now = Date.now();
+        const forwarded: Message = {
+          messageId: '',
+          localId: '',
+          conversationId: target.conversationId,
+          conversationType: target.type,
+          from: state.currentUserId ?? '',
+          to: target.conversationId,
+          type: orig.type,
+          text: orig.text,
+          attachment: orig.attachment ? { ...orig.attachment } : undefined,
+          location: orig.location ? { ...orig.location } : undefined,
+          card: orig.card ? { ...orig.card } : undefined,
+          combine: orig.combine ? { ...orig.combine } : undefined,
+          timestamp: now,
+          localTimestamp: now,
+          status: MessageStatus.Sending,
+          direction: MessageDirection.Send,
+          ext: {},
+        };
+        const { message } = await engine.run(Ops.messageSend, { message: forwarded });
+        sentMessages.push(message);
+      }
+    }
+    return { messages: sentMessages };
+  });
+
+  /** 合并转发多条消息为一条聊天记录消息 */
+  engine.register(
+    Ops.messageForwardCombine,
+    async ({ messageIds, targets, title, summary, compatibleText }) => {
+      const sentMessages: Message[] = [];
+      for (const target of targets) {
+        const now = Date.now();
+        const combineMsg: Message = {
+          messageId: '',
+          localId: '',
+          conversationId: target.conversationId,
+          conversationType: target.type,
+          from: state.currentUserId ?? '',
+          to: target.conversationId,
+          type: MessageType.Combine,
+          combine: {
+            title,
+            summary,
+            compatibleText: compatibleText || '您的客户端暂不支持查看合并转发消息',
+          },
+          timestamp: now,
+          localTimestamp: now,
+          status: MessageStatus.Sending,
+          direction: MessageDirection.Send,
+          ext: {
+            _combineMsgIds: messageIds.join(','),
+          },
+        };
+        const { message } = await engine.run(Ops.messageSend, { message: combineMsg });
+        sentMessages.push(message);
+      }
+      return { messages: sentMessages };
+    },
+  );
+
+  /** 下载并解析合并转发消息内的原始消息列表 */
+  engine.register(Ops.messageDownloadCombine, async ({ messageId }) => {
+    const sdkMsg = await sdkClient.chatManager.getMessage(messageId);
+    if (!sdkMsg) {
+      throw new Error(`未找到合并转发消息：${messageId}`);
+    }
+    const originals = await sdkClient.chatManager.fetchCombineMessageDetail(sdkMsg);
+    return { messages: originals.map(sdkMsgToKit) };
+  });
+
+  /** 举报违规消息（RN SDK 5.1.0 未暴露原生 reportMessage 时优雅降级并支持宿主 override） */
+  engine.register(Ops.messageReport, async ({ messageId, tag, reason }) => {
+    const manager = sdkClient.chatManager as unknown as {
+      reportMessage?: (params: { msgId: string; tag: string; reason: string }) => Promise<void>;
+    };
+    if (typeof manager.reportMessage === 'function') {
+      await manager.reportMessage({ msgId: messageId, tag, reason: reason ?? '' });
+    } else {
+      engine.emitKitEvent(EventNames.feedback, {
+        kind: 'info',
+        messageKey: 'report.submitted',
+        message: `已记录举报（分类：${tag}）`,
+      });
+    }
+  });
+
+  /** 添加消息表情回应 */
+  engine.register(Ops.messageReactionAdd, async ({ messageId, reaction }) => {
+    await sdkClient.chatManager.addReaction(reaction, messageId);
+    const updated = dataLayer.toggleMessageReaction(
+      messageId,
+      reaction,
+      true,
+      state.currentUserId ?? '',
+    );
+    if (updated) {
+      engine.emitKitEvent(EventNames.messageReactionChanged, {
+        conversationId: updated.conversationId,
+        messageId,
+        reactions: updated.reactions ?? [],
+      });
+    }
+  });
+
+  /** 移除消息表情回应 */
+  engine.register(Ops.messageReactionRemove, async ({ messageId, reaction }) => {
+    await sdkClient.chatManager.removeReaction(reaction, messageId);
+    const updated = dataLayer.toggleMessageReaction(
+      messageId,
+      reaction,
+      false,
+      state.currentUserId ?? '',
+    );
+    if (updated) {
+      engine.emitKitEvent(EventNames.messageReactionChanged, {
+        conversationId: updated.conversationId,
+        messageId,
+        reactions: updated.reactions ?? [],
+      });
+    }
+  });
+
+  /** 批量拉取消息表情回应列表 */
+  engine.register(Ops.messageReactionList, async ({ messageIds, type, groupId }) => {
+    const map = await sdkClient.chatManager.fetchReactionList(
+      messageIds,
+      groupId ?? '',
+      toSdkChatType(type),
+    );
+    const allItems: ReactionItem[] = [];
+    map.forEach((sdkList, msgId) => {
+      const converted = sdkList.map(sdkReactionToKit);
+      dataLayer.updateMessageReactions(msgId, converted);
+      allItems.push(...converted);
+    });
+    return { items: allItems };
+  });
+
+  /** 分页拉取某条消息某个表情的回应成员列表 */
+  engine.register(Ops.messageReactionDetail, async ({ messageId, reaction, cursor, limit }) => {
+    const res = await sdkClient.chatManager.fetchReactionDetail(
+      messageId,
+      reaction,
+      cursor,
+      limit,
+    );
+    const userIds: string[] = [];
+    for (const item of res.list ?? []) {
+      userIds.push(...(item.userList ?? []));
+    }
+    return {
+      userIds,
+      nextCursor: res.cursor || undefined,
+    };
+  });
+
+  /** 翻译文本消息（支持被外部 translateProvider 拦截并由 on 钩子统一写回 DataLayer） */
+  engine.register(Ops.messageTranslate, async ({ messageId, targetLanguages }) => {
+    const sdkMsg = await sdkClient.chatManager.getMessage(messageId);
+    if (!sdkMsg) {
+      throw new Error(`未找到待翻译消息：${messageId}`);
+    }
+    const translatedMsg = await sdkClient.chatManager.translateMessage(sdkMsg, targetLanguages);
+    const body = translatedMsg.body as ChatTextMessageBody;
+    const translations = (body?.translations ?? {}) as Record<string, string>;
+    const lang = targetLanguages[0] ?? Object.keys(translations)[0] ?? 'zh-Hans';
+    const translatedText = translations[lang] ?? Object.values(translations)[0] ?? '';
+    const result: TranslationResult = {
+      messageId,
+      languageCode: lang,
+      translatedText,
+    };
+    return { result };
+  });
+
+  // 统一观察 message.translate 输出，确保自定义 translateProvider 拦截后也能自动写入 DataLayer
+  engine.on(Ops.messageTranslate, (_input, output) => {
+    if (output?.result?.messageId) {
+      dataLayer.setMessageTranslation(output.result.messageId, output.result);
+    }
+  });
+
+  // ==================== 7. 二期群话题（Thread）Op ====================
+
+  /** 基于群消息创建话题 */
+  engine.register(Ops.threadCreate, async ({ groupId, messageId, name }) => {
+    const created = await sdkClient.chatManager.createChatThread(name, messageId, groupId);
+    const thread = sdkThreadToKit(created);
+    dataLayer.upsertGroupThread(thread);
+    engine.emitKitEvent(EventNames.threadChanged, {
+      groupId,
+      threadId: thread.threadId,
+      eventType: 'create',
+    });
+    return { thread };
+  });
+
+  /** 分页拉取群话题列表 */
+  engine.register(Ops.threadLoadList, async ({ groupId, cursor, limit }) => {
+    const res = await sdkClient.chatManager.fetchChatThreadWithParentFromServer(
+      groupId,
+      cursor,
+      limit,
+    );
+    const items = (res.list ?? []).map(sdkThreadToKit);
+    dataLayer.setGroupThreads(groupId, items, !cursor);
+    return {
+      items,
+      nextCursor: res.cursor || undefined,
+    };
+  });
+
+  /** 获取单个话题详情 */
+  engine.register(Ops.threadFetchDetail, async ({ threadId }) => {
+    const sdkThread = await sdkClient.chatManager.fetchChatThreadFromServer(threadId);
+    if (!sdkThread) {
+      throw new Error(`未找到话题：${threadId}`);
+    }
+    const thread = sdkThreadToKit(sdkThread);
+    dataLayer.upsertGroupThread(thread);
+    return { thread };
+  });
+
+  /** 修改话题名称 */
+  engine.register(Ops.threadUpdateName, async ({ threadId, name }) => {
+    await sdkClient.chatManager.updateChatThreadName(threadId, name);
+    engine.emitKitEvent(EventNames.threadChanged, {
+      groupId: '',
+      threadId,
+      eventType: 'update',
+    });
+  });
+
+  /** 退出话题 */
+  engine.register(Ops.threadLeave, async ({ threadId }) => {
+    await sdkClient.chatManager.leaveChatThread(threadId);
+    engine.emitKitEvent(EventNames.threadChanged, {
+      groupId: '',
+      threadId,
+      eventType: 'leave',
+    });
+  });
+
+  /** 解散话题 */
+  engine.register(Ops.threadDestroy, async ({ threadId }) => {
+    await sdkClient.chatManager.destroyChatThread(threadId);
+    engine.emitKitEvent(EventNames.threadChanged, {
+      groupId: '',
+      threadId,
+      eventType: 'destroy',
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1049,6 +1533,98 @@ export function setupKit(
     onConversationsUpdate() {
       reloadConversations(state).catch(() => {});
       reloadOpenConvWindow(state).catch(() => {});
+    },
+    onMessageContentChanged(
+      message: ChatMessage,
+      _lastModifyOperatorId: string,
+      lastModifyTime: number,
+    ) {
+      const kitMsg = sdkMsgToKit(message);
+      const editedAt = lastModifyTime || Date.now();
+      dataLayer.updateMessageText(kitMsg.messageId, kitMsg.text ?? '', editedAt);
+      engine.emitKitEvent(EventNames.messageEdited, {
+        conversationId: kitMsg.conversationId,
+        messageId: kitMsg.messageId,
+        text: kitMsg.text ?? '',
+        editedAt,
+      });
+    },
+    onMessagePinChanged(params) {
+      const pinned = params.pinOperation === 0;
+      const cached = dataLayer.findMessageById(params.messageId);
+      const convType = cached?.conversationType ?? ConversationType.Group;
+      const convKey = dataLayer.convKey(convType, params.convId);
+      const timestamp = params.pinInfo?.pinTime || Date.now();
+      const operatorId = params.pinInfo?.operatorId || '';
+      if (pinned) {
+        dataLayer.pinMessage(convKey, {
+          messageId: params.messageId,
+          conversationId: params.convId,
+          operatorId,
+          pinnedAt: timestamp,
+        });
+      } else {
+        dataLayer.unpinMessage(convKey, params.messageId);
+      }
+      engine.emitKitEvent(EventNames.messagePinnedChanged, {
+        conversationId: params.convId,
+        messageId: params.messageId,
+        pinned,
+        operatorId,
+        timestamp,
+      });
+    },
+    onMessageReactionDidChange(list: ChatMessageReactionEvent[]) {
+      for (const evt of list) {
+        const reactions = (evt.reactions ?? []).map(sdkReactionToKit);
+        dataLayer.updateMessageReactions(evt.msgId, reactions);
+        engine.emitKitEvent(EventNames.messageReactionChanged, {
+          conversationId: evt.convId,
+          messageId: evt.msgId,
+          reactions,
+        });
+      }
+    },
+    onChatMessageThreadCreated(event: ChatMessageThreadEvent) {
+      if (event.thread) {
+        const thread = sdkThreadToKit(event.thread);
+        dataLayer.upsertGroupThread(thread);
+        engine.emitKitEvent(EventNames.threadChanged, {
+          groupId: thread.parentId,
+          threadId: thread.threadId,
+          eventType: 'create',
+        });
+      }
+    },
+    onChatMessageThreadUpdated(event: ChatMessageThreadEvent) {
+      if (event.thread) {
+        const thread = sdkThreadToKit(event.thread);
+        dataLayer.upsertGroupThread(thread);
+        engine.emitKitEvent(EventNames.threadChanged, {
+          groupId: thread.parentId,
+          threadId: thread.threadId,
+          eventType: 'update',
+        });
+      }
+    },
+    onChatMessageThreadDestroyed(event: ChatMessageThreadEvent) {
+      if (event.thread) {
+        dataLayer.removeGroupThread(event.thread.parentId, event.thread.threadId);
+        engine.emitKitEvent(EventNames.threadChanged, {
+          groupId: event.thread.parentId,
+          threadId: event.thread.threadId,
+          eventType: 'destroy',
+        });
+      }
+    },
+    onChatMessageThreadUserRemoved(event: ChatMessageThreadEvent) {
+      if (event.thread) {
+        engine.emitKitEvent(EventNames.threadChanged, {
+          groupId: event.thread.parentId,
+          threadId: event.thread.threadId,
+          eventType: 'userRemoved',
+        });
+      }
     },
   };
   sdkClient.chatManager.addMessageListener(msgListener);
@@ -1167,7 +1743,7 @@ export function setupKit(
 
   // 3. 按顺序安装插件：内置插件 → 宿主插件
   if (!config.skipBuiltinPlugins) {
-    engine.installPlugins(createAllBuiltinPlugins(engine));
+    engine.installPlugins(createAllBuiltinPlugins(engine, dataLayer));
   }
   if (config.plugins && config.plugins.length > 0) {
     engine.installPlugins(config.plugins);

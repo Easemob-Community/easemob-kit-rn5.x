@@ -591,3 +591,46 @@ const dataLayer = setupKit(engine, ChatClient.getInstance(), {
 // 可选：在启动阶段校验所有流程依赖的 Op 均已就绪
 engine.validateRequiredOps();
 ```
+
+---
+
+## 八、二期内置插件与 3 个独立外部插件包接入（v0.3.0）
+
+### 8.1 二期 5 个内置插件（默认随 `setupKit` 自动加载）
+
+以下 5 个二期能力均以 `isBuiltin: true` 插件形态默认安装，宿主可通过 `replaces: [BuiltinPluginIds.*]` 自由替换：
+
+- `builtin.quote`：引用回复（`composer.top` 预览条 + `beforeSend` 写 `ext.msgQuote` + `message.bubbleTop` 引用块点击回跳高亮）
+- `builtin.edit`：己方文本消息编辑（编辑弹窗 + `Ops.messageEdit` + `message.status`「已编辑」标注）
+- `builtin.pin`：消息置顶（`chat.banner` 置顶横幅 + `PinnedMessagesPage`）
+- `builtin.forward`：单条转发、多选工具栏（逐条转发 / 合并转发 / 批量删除）+ 合并转发卡片渲染器 + `ForwardTargetPage` + `CombineDetailPage`
+- `builtin.report`：消息举报（`ReportMessagePage` + `message.reportFlow`）
+
+### 8.2 显式注入 3 个独立外部插件包
+
+`packages/` 下提供 3 个独立插件包，仅在宿主显式安装并传入 `plugins` 时才生效，不污染根包体积：
+
+```ts
+import { ChatClient } from 'react-native-chat-sdk';
+import { KitEngine, Ops } from '@emkit/react-native';
+import { setupKit } from '@emkit/react-native/sdk';
+import { createReactionPlugin } from '@emkit/react-native-reaction';
+import { createThreadPlugin } from '@emkit/react-native-thread';
+import { createTranslatePlugin } from '@emkit/react-native-translate';
+
+const engine = new KitEngine();
+const dataLayer = setupKit(engine, ChatClient.getInstance(), {
+  tokenProvider: async (userId) => ({ token: await fetchToken(userId) }),
+  plugins: [
+    createReactionPlugin({ quickEmojis: ['👍', '❤️', '😂', '😮', '😢', '🙏'] }),
+    createThreadPlugin(),
+    createTranslatePlugin({
+      defaultTargetLang: 'zh-Hans',
+      // 可选：传入自定义翻译服务；不传时默认调用环信 5.x SDK 原生翻译
+      // translateProvider: async (text, targetLang) => myTranslateApi(text, targetLang),
+    }),
+  ],
+});
+```
+
+> 提示：同一插槽（如 `SlotIds.messageBubbleBottom`）支持多个插件按注册顺序叠加渲染，表情回应胶囊、话题入口条与译文卡片可同时共存而不互相覆盖。

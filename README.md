@@ -1,6 +1,6 @@
 # @emkit/react-native — 环信 UIKit 5.x（React Native）
 
-`@emkit/react-native` 是基于环信官方 `react-native-chat-sdk`（5.x）从头自研的 React Native IM 组件库（当前版本 `0.2.6`），面向第三方开发者提供开箱即用的会话列表、单聊/群聊、通讯录、好友申请与群组管理等完整界面及高度可扩展的底层引擎。
+`@emkit/react-native` 是基于环信官方 `react-native-chat-sdk`（5.x）从头自研的 React Native IM 组件库（当前版本 `0.3.0`，已完成一期核心会话/单群聊/通讯录及二期消息增强与 3 个独立外部插件包），面向第三方开发者提供开箱即用的完整界面及高度可扩展的底层引擎。
 
 ---
 
@@ -30,7 +30,9 @@ react-native-chat-sdk (5.x)  ──▶  @emkit/react-native (UIKit)  ──▶  
 | **7 类一期消息 & 微信风双进度** | 支持文字、图片、语音、视频、文件、位置、个人名片；图片/视频/文件/语音统一支持**上传与下载双进度**实时渲染（图片进度蒙层、视频三态圆环进度、文件卡片收发方差异文案+翡翠绿进度条、语音声波律动动画）。 |
 | **通讯录与拼音索引（`ContactListPage`）** | 零依赖中文拼音首字母与 `A–Z / #` 分组工具（支持常用多音姓氏）；右侧竖排 `A–Z #` 侧滑索引栏（点击 + `PanResponder` 连续滑动定位 + 屏幕中央大号字母气泡提示）；内置「新的朋友」（带红点）与「我的群聊」入口。 |
 | **好友与群组闭环** | 添加好友（`AddContactPage`，可 `override(Ops.contactSearchUser, ...)` 接入业务模糊搜索）、好友申请审批（`ContactRequestListPage`）、多选建群（`CreateGroupPage`）、群列表（`GroupListPage`）、群详情（`GroupDetailPage`）、群成员（`GroupMemberListPage`）、退群/解散/删好友二次确认。 |
-| **后续期入口预留** | 转发、多选、翻译、语音/视频通话等后续期能力在一期即保留入口；点击时统一派发 `EventNames.featureUnavailable` 事件，由宿主统一提示（如“下期见”）。 |
+| **二期 5 个内置增强插件（默认加载）** | 引用回复（`builtin.quote`：输入框预览条 + `ext.msgQuote` + 气泡顶引用块点击回跳高亮）、文本编辑（`builtin.edit`：己方编辑弹窗 + 「已编辑」标注）、消息置顶（`builtin.pin`：`chat.banner` 置顶横幅 + `PinnedMessagesPage`）、单条/多选/合并转发（`builtin.forward`：复选框工具栏 + 合并卡片 + `ForwardTargetPage` + `CombineDetailPage`）、消息举报（`builtin.report`：`ReportMessagePage` + 举报流程），均支持宿主 `replaces` 替换。 |
+| **二期 3 个独立外部插件包（`packages/`）** | 按需安装的独立包，根包 `.tgz` 零污染：`@emkit/react-native-reaction`（快捷表情栏 + 回应胶囊 + 成员详情弹窗）、`@emkit/react-native-thread`（群消息话题入口条 + 群详情「群话题」入口 + `ThreadListPage` + `ThreadChatPage`）、`@emkit/react-native-translate`（支持 `translateProvider` 接管或默认 SDK 翻译 + 气泡下方可收起译文卡片）。 |
+| **后续期入口预留** | 语音/视频通话、快捷回复、语音转文字等入口保留占位；点击时统一派发 `EventNames.featureUnavailable` 事件，由宿主统一提示（如“下期见”）。 |
 
 ---
 

@@ -61,6 +61,13 @@ export type SlotRenderer<M = unknown> = (
   defaultRender?: () => React.ReactElement | null,
 ) => React.ReactElement | null | undefined;
 
+/** 页面渲染工厂函数：供内置或外部插件注册命名页面 */
+export type PluginPageFactory = (
+  params: Record<string, unknown>,
+  callbacks: { complete: (value: unknown) => void; back: () => void },
+  sessionId: string,
+) => React.ReactElement;
+
 /** 插件传给 install 的受限公开 API（与宿主一致，但记录来源插件用于冲突检测） */
 export interface EmPluginApi {
   /** 注册操作实现（计入所有权） */
@@ -80,24 +87,34 @@ export interface EmPluginApi {
   ): void;
   /** 观察操作输出 */
   on<I, O>(op: EmOp<I, O>, listener: (input: I, output: O) => void): void;
-  /** 意图绑定 */
+  /** 意图绑定与派发 */
   intents: {
     bind<P>(intent: EmIntent<P>, handler: IntentHandler<P>): void;
+    emit<P>(intent: EmIntent<P>, payload: P): Promise<void>;
   };
   /** 流程注册 */
   flows: {
     register(name: string, flow: EmFlow): void;
     get(name: string): EmFlow | undefined;
   };
+  /** 页面工厂注册（计入所有权，供导航适配器按 pageId 渲染） */
+  registerPage(pageId: string, factory: PluginPageFactory): void;
   /** 消息渲染器全局注册（计入所有权） */
   registerMessageRenderer(messageType: string, renderer: MessageRenderer): void;
-  /** 注册插槽渲染器 */
+  /** 注册插槽渲染器（同一插槽支持多个插件有序叠加） */
   registerSlot<M = unknown>(slotId: string, renderer: SlotRenderer<M>): void;
   /** 定制动作列表 */
   customizeActions<M = unknown>(listId: string, customizer: ActionListCustomizer<M>): void;
   /** 注册收发中间件 */
   useBeforeSend(fn: (msg: Message) => Promise<Message | null> | Message | null): void;
   useAfterReceive(fn: (msg: Message) => Promise<Message | null> | Message | null): void;
+  /** 派发与订阅 kit 事件 */
+  emitKitEvent(name: string, payload?: unknown): void;
+  onKitEvent(name: string, cb: (payload: unknown) => void): () => void;
+  /** 执行命名操作 */
+  run<I, O>(op: EmOp<I, O>, input: I): Promise<O>;
+  /** 运行命名流程 */
+  runFlow<D>(flowName: string, initialData: D): Promise<unknown>;
 }
 
 /** 插件依赖声明 */

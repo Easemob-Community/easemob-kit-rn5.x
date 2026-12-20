@@ -32,6 +32,11 @@ describe('插件机制与内置插件', () => {
       BuiltinPluginIds.file,
       BuiltinPluginIds.media,
       BuiltinPluginIds.voice,
+      BuiltinPluginIds.quote,
+      BuiltinPluginIds.edit,
+      BuiltinPluginIds.pin,
+      BuiltinPluginIds.forward,
+      BuiltinPluginIds.report,
     ]);
 
     // 第三方地图插件替换内置 builtin.location 不应报错

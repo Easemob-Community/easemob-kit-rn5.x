@@ -1,6 +1,6 @@
 {
   "name": "rn-demo",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@emkit/react-native": "file:..",
+    "@emkit/react-native-reaction": "file:../packages/plugin-reaction",
+    "@emkit/react-native-thread": "file:../packages/plugin-thread",
+    "@emkit/react-native-translate": "file:../packages/plugin-translate",
     "react": "18.3.1",
     "react-native": "0.76.5",
     "react-native-chat-sdk": "^5.1.0"

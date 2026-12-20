@@ -32,6 +32,8 @@ export interface BuiltinPageEntry {
 
 export class BuiltinStackAdapter implements EmNavAdapter {
   private _factories = new Map<string, PageFactory>();
+  /** 可选兜底页面解析器（如从 KitEngine 读取外部插件注册的页面工厂） */
+  private _fallbackResolver: ((pageId: string) => PageFactory | undefined) | null = null;
 
   /** Stateful stack — set by EmkitStackHost when it mounts. */
   _stackCallbacks: {
@@ -43,12 +45,17 @@ export class BuiltinStackAdapter implements EmNavAdapter {
     this._factories.set(pageId, factory);
   }
 
+  /** 设置兜底页面工厂解析器（外部插件通过 api.registerPage 注册的页面可自动生效） */
+  setFallbackResolver(resolver: (pageId: string) => PageFactory | undefined): void {
+    this._fallbackResolver = resolver;
+  }
+
   pushPage<T>(
     pageId: string,
     params: Record<string, unknown>,
     sessionId: string,
   ): Promise<PageResult<T>> {
-    const factory = this._factories.get(pageId);
+    const factory = this._factories.get(pageId) ?? this._fallbackResolver?.(pageId);
     if (!factory) throw new Error(`BuiltinAdapter: page '${pageId}' not registered`);
 
     return new Promise<PageResult<T>>((resolve) => {

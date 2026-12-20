@@ -2,6 +2,29 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.3.0] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.3.0`
+- **修改内容**：
+  1. **核心层、数据层与 `react-native-chat-sdk` 5.1.0 二期全量适配（`src/core/`、`src/data/DataLayer.ts`、`src/sdk/SdkAdapter.ts`）**：
+     - 同步 `catalog.ts` v0.2.0 契约，扩展 `models.ts` 导出 `CombineBody`、`QuoteRef`、`ReactionItem`、`PinnedMessageInfo`、`ChatThreadInfo`、`TranslationResult`、`ForwardTarget`；
+     - `KitEngine.registerSlot` / `renderSlot` 升级为同一插槽多渲染器有序叠加机制，并新增 `api.registerPage` / `emitKitEvent` / `onKitEvent` / `run` / `runFlow` 公开插件扩展能力；
+     - `DataLayer` 扩展消息编辑态、会话置顶消息表、Reaction 列表与增量切换、群话题表与消息话题概览、译文缓存及 `clear()` 统一清理；
+     - `SdkAdapter` 支持 `COMBINE` 消息与 `[聊天记录]` 摘要、`ext.msgQuote` 解析、编辑态与译文解析；注册全部 19 个二期默认 Op（编辑、置顶、转发/合并转发/下载合并、举报、Reaction、翻译、Thread）并监听对应 SDK 事件回调幂等更新数据层与派发 `EventNames.*`。
+  2. **5 个二期内置插件与 4 个配套页面（`src/plugins/phase2BuiltinPlugins.tsx`、`src/pages/`）**：
+     - 默认安装 `builtin.quote`、`builtin.edit`、`builtin.pin`、`builtin.forward`、`builtin.report`（全部标记 `isBuiltin: true`，支持宿主 `replaces`）；
+     - 新增 `PinnedMessagesPage`、`ForwardTargetPage`、`CombineDetailPage`、`ReportMessagePage`（统一采用零依赖 `EmNavBar`）；
+     - `ChatPage` 升级长按菜单为 `ActionListIds.messageLongPress` 动态解析，支持引用回跳高亮与多选复选框/底部工具栏；`GroupDetailPage` 支持 `ActionListIds.groupDetailActions` 扩展入口。
+  3. **3 个独立外部插件包（`packages/plugin-reaction`、`packages/plugin-thread`、`packages/plugin-translate`）**：
+     - 新增 `@emkit/react-native-reaction`（快捷表情栏 + 气泡下方回应胶囊 + 回应成员详情弹窗）；
+     - 新增 `@emkit/react-native-thread`（群消息话题入口条 + 群详情「群话题」入口 + `ThreadListPage` + `ThreadChatPage`）；
+     - 新增 `@emkit/react-native-translate`（支持 `translateProvider` 接管或默认 SDK 翻译 + 未开通优雅提示 + 可收起译文卡片）；根包 `.tgz` 保持零污染。
+  4. **Demo 接入、单元测试与文档（`demo/`、`__tests__/phase2.test.tsx`、`README.md`、`docs/customization.md`）**：
+     - `demo/` 引入并显式注入 3 个独立插件包，绑定二期页面意图（翻译优先走 SDK，未开通时回退示例译文）；
+     - 新增核心层与 3 个插件包 Jest 单元测试，根包（8 套件 61 用例）与 `demo/`（2 套件 4 用例）的 `typecheck` 与 `test` 全部通过。
+
 ## [0.2.6] - 2026-12-20
 
 - **修改人**：dujiepeng

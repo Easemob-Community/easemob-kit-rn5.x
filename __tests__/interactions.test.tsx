@@ -497,10 +497,7 @@ describe('React Native UIKit 全量点击与 7 类消息/附件交互测试', ()
     fireEvent.press(view.getByTestId('msg-action-delete'));
     await waitFor(() => expect(deletedIds).toEqual(['t1']));
 
-    fireEvent(view.getByTestId('msg-bubble-t1'), 'longPress');
-    fireEvent.press(view.getByTestId('msg-action-forward'));
-    expect(unavailableFeatures).toContain(FeatureIds.messageForward);
-
+    // 未安装独立外部翻译插件时，点击翻译仍触发 feature.unavailable
     fireEvent(view.getByTestId('msg-bubble-t1'), 'longPress');
     fireEvent.press(view.getByTestId('msg-action-translate'));
     expect(unavailableFeatures).toContain(FeatureIds.messageTranslate);

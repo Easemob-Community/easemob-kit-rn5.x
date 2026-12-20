@@ -50,6 +50,8 @@ export function formatMessagePreview(msg?: Message): string {
       return `[位置] ${msg.location?.name ?? msg.location?.address ?? ''}`.trim();
     case MessageType.UserCard:
       return `[名片] ${msg.card?.nickname || msg.card?.userId || ''}`.trim();
+    case MessageType.Combine:
+      return '[聊天记录]';
     case MessageType.Text:
     default:
       return msg.text ?? '';

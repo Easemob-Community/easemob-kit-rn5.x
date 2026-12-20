@@ -1,5 +1,5 @@
 // 由 tools/catalog/gen.mjs 根据 spec/catalog.json 生成，请勿手工修改。
-// catalog version 0.1.0
+// catalog version 0.2.0
 
 import { Op, Intent } from './op';
 
@@ -45,6 +45,7 @@ export enum MessageType {
   File = 'file',
   Location = 'location',
   UserCard = 'userCard',
+  Combine = 'combine',
 }
 
 /** 消息状态 */
@@ -101,6 +102,14 @@ export interface Message {
   attachment?: Attachment;
   location?: Location;
   card?: UserCard;
+  combine?: CombineBody;
+  quote?: QuoteRef;
+  isEdited?: boolean;
+  editedAt?: number;
+  isPinned?: boolean;
+  reactions?: ReactionItem[];
+  threadInfo?: ChatThreadInfo;
+  translation?: TranslationResult;
   timestamp: number;
   localTimestamp: number;
   status: MessageStatus;
@@ -179,6 +188,68 @@ export interface UserCard {
   userId: string;
   nickname?: string;
   avatarUrl?: string;
+}
+
+/** 合并转发消息体（COMBINE） */
+export interface CombineBody {
+  title: string;
+  summary: string;
+  compatibleText?: string;
+  remoteUrl?: string;
+  secret?: string;
+  localPath?: string;
+}
+
+/** 引用回复元数据（存入消息扩展字段 msgQuote） */
+export interface QuoteRef {
+  msgId: string;
+  msgSender: string;
+  msgType: MessageType;
+  msgPreview: string;
+}
+
+/** 单条消息的表情回应汇总 */
+export interface ReactionItem {
+  reaction: string;
+  count: number;
+  isAddedBySelf: boolean;
+  userList: string[];
+}
+
+/** 会话置顶消息信息 */
+export interface PinnedMessageInfo {
+  messageId: string;
+  conversationId: string;
+  operatorId: string;
+  pinnedAt: number;
+}
+
+/** 群话题信息 */
+export interface ChatThreadInfo {
+  threadId: string;
+  threadName: string;
+  parentId: string;
+  messageId: string;
+  ownerId?: string;
+  messageCount: number;
+  memberCount: number;
+  createdAt: number;
+  lastMessagePreview?: string;
+  lastMessageFrom?: string;
+  lastMessageAt?: number;
+}
+
+/** 消息翻译结果 */
+export interface TranslationResult {
+  messageId: string;
+  languageCode: string;
+  translatedText: string;
+}
+
+/** 消息转发目标会话 */
+export interface ForwardTarget {
+  conversationId: string;
+  type: ConversationType;
 }
 
 /** auth.login 的输入 */
@@ -287,6 +358,134 @@ export interface MessageDownloadAttachmentInput {
 /** message.downloadAttachment 的输出 */
 export interface MessageDownloadAttachmentOutput {
   localPath: string;
+}
+
+/** message.edit 的输入 */
+export interface MessageEditInput {
+  messageId: string;
+  text: string;
+}
+
+/** message.edit 的输出 */
+export interface MessageEditOutput {
+  message: Message;
+}
+
+/** message.pin 的输入 */
+export interface MessagePinInput {
+  messageId: string;
+}
+
+/** message.pin 的输出 */
+export interface MessagePinOutput {
+  info: PinnedMessageInfo;
+}
+
+/** message.unpin 的输入 */
+export interface MessageUnpinInput {
+  messageId: string;
+}
+
+/** message.loadPinned 的输入 */
+export interface MessageLoadPinnedInput {
+  conversationId: string;
+  type: ConversationType;
+}
+
+/** message.loadPinned 的输出 */
+export interface MessageLoadPinnedOutput {
+  items: PinnedMessageInfo[];
+}
+
+/** message.forward 的输入 */
+export interface MessageForwardInput {
+  messageIds: string[];
+  targets: ForwardTarget[];
+}
+
+/** message.forward 的输出 */
+export interface MessageForwardOutput {
+  messages: Message[];
+}
+
+/** message.forwardCombine 的输入 */
+export interface MessageForwardCombineInput {
+  messageIds: string[];
+  targets: ForwardTarget[];
+  title: string;
+  summary: string;
+  compatibleText?: string;
+}
+
+/** message.forwardCombine 的输出 */
+export interface MessageForwardCombineOutput {
+  messages: Message[];
+}
+
+/** message.downloadCombine 的输入 */
+export interface MessageDownloadCombineInput {
+  messageId: string;
+}
+
+/** message.downloadCombine 的输出 */
+export interface MessageDownloadCombineOutput {
+  messages: Message[];
+}
+
+/** message.report 的输入 */
+export interface MessageReportInput {
+  messageId: string;
+  tag: string;
+  reason?: string;
+}
+
+/** message.reactionAdd 的输入 */
+export interface MessageReactionAddInput {
+  messageId: string;
+  reaction: string;
+}
+
+/** message.reactionRemove 的输入 */
+export interface MessageReactionRemoveInput {
+  messageId: string;
+  reaction: string;
+}
+
+/** message.reactionList 的输入 */
+export interface MessageReactionListInput {
+  messageIds: string[];
+  type: ConversationType;
+  groupId?: string;
+}
+
+/** message.reactionList 的输出 */
+export interface MessageReactionListOutput {
+  items: ReactionItem[];
+}
+
+/** message.reactionDetail 的输入 */
+export interface MessageReactionDetailInput {
+  messageId: string;
+  reaction: string;
+  cursor?: string;
+  limit: number;
+}
+
+/** message.reactionDetail 的输出 */
+export interface MessageReactionDetailOutput {
+  userIds: string[];
+  nextCursor?: string;
+}
+
+/** message.translate 的输入 */
+export interface MessageTranslateInput {
+  messageId: string;
+  targetLanguages: string[];
+}
+
+/** message.translate 的输出 */
+export interface MessageTranslateOutput {
+  result: TranslationResult;
 }
 
 /** contact.loadList 的输出 */
@@ -417,6 +616,57 @@ export interface GroupDestroyInput {
 export interface GroupTransferOwnerInput {
   groupId: string;
   newOwnerId: string;
+}
+
+/** thread.create 的输入 */
+export interface ThreadCreateInput {
+  groupId: string;
+  messageId: string;
+  name: string;
+}
+
+/** thread.create 的输出 */
+export interface ThreadCreateOutput {
+  thread: ChatThreadInfo;
+}
+
+/** thread.loadList 的输入 */
+export interface ThreadLoadListInput {
+  groupId: string;
+  cursor?: string;
+  limit: number;
+}
+
+/** thread.loadList 的输出 */
+export interface ThreadLoadListOutput {
+  items: ChatThreadInfo[];
+  nextCursor?: string;
+}
+
+/** thread.fetchDetail 的输入 */
+export interface ThreadFetchDetailInput {
+  threadId: string;
+}
+
+/** thread.fetchDetail 的输出 */
+export interface ThreadFetchDetailOutput {
+  thread: ChatThreadInfo;
+}
+
+/** thread.updateName 的输入 */
+export interface ThreadUpdateNameInput {
+  threadId: string;
+  name: string;
+}
+
+/** thread.leave 的输入 */
+export interface ThreadLeaveInput {
+  threadId: string;
+}
+
+/** thread.destroy 的输入 */
+export interface ThreadDestroyInput {
+  threadId: string;
 }
 
 /** members.select 的输入 */
@@ -727,6 +977,67 @@ export interface MessageRecallFlowData {
   extra?: Record<string, string>;
 }
 
+/** message.forwardFlow 的输入 */
+export interface MessageForwardFlowInput {
+  messageIds: string[];
+}
+
+/** message.forwardFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
+export interface MessageForwardFlowData {
+  messageIds: string[];
+  targets: ForwardTarget[];
+  extra?: Record<string, string>;
+}
+
+/** message.forwardCombineFlow 的输入 */
+export interface MessageForwardCombineFlowInput {
+  messageIds: string[];
+  title: string;
+  summary: string;
+}
+
+/** message.forwardCombineFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
+export interface MessageForwardCombineFlowData {
+  messageIds: string[];
+  title: string;
+  summary: string;
+  targets: ForwardTarget[];
+  extra?: Record<string, string>;
+}
+
+/** message.reportFlow 的输入 */
+export interface MessageReportFlowInput {
+  messageId: string;
+}
+
+/** message.reportFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
+export interface MessageReportFlowData {
+  messageId: string;
+  tag?: string;
+  reason?: string;
+  extra?: Record<string, string>;
+}
+
+/** thread.createFlow 的输入 */
+export interface ThreadCreateFlowInput {
+  groupId: string;
+  messageId: string;
+}
+
+/** thread.createFlow 的会话数据（ctx.data）；extra 是宿主自定义数据 */
+export interface ThreadCreateFlowData {
+  groupId: string;
+  messageId: string;
+  name?: string;
+  threadId?: string;
+  extra?: Record<string, string>;
+}
+
+/** thread.createFlow 的输出 */
+export interface ThreadCreateFlowOutput {
+  threadId: string;
+}
+
 /** conversation.tap 的载荷 */
 export interface ConversationTapPayload {
   conversationId: string;
@@ -816,6 +1127,36 @@ export interface NewChatContactTapPayload {
   userId: string;
 }
 
+/** message.quoteTap 的载荷 */
+export interface MessageQuoteTapPayload {
+  conversationId: string;
+  messageId: string;
+  quotedMessageId: string;
+}
+
+/** message.combineTap 的载荷 */
+export interface MessageCombineTapPayload {
+  messageId: string;
+}
+
+/** message.threadTap 的载荷 */
+export interface MessageThreadTapPayload {
+  groupId: string;
+  threadId: string;
+  messageId: string;
+}
+
+/** chat.pinnedBannerTap 的载荷 */
+export interface ChatPinnedBannerTapPayload {
+  conversationId: string;
+  type: ConversationType;
+}
+
+/** groupDetail.threadsTap 的载荷 */
+export interface GroupDetailThreadsTapPayload {
+  groupId: string;
+}
+
 /** flow.completed 的载荷 */
 export interface FlowCompletedPayload {
   flow: string;
@@ -873,6 +1214,37 @@ export interface ConnectionChangedPayload {
   state: ConnectionState;
 }
 
+/** message.edited 的载荷 */
+export interface MessageEditedPayload {
+  conversationId: string;
+  messageId: string;
+  text: string;
+  editedAt: number;
+}
+
+/** message.pinnedChanged 的载荷 */
+export interface MessagePinnedChangedPayload {
+  conversationId: string;
+  messageId: string;
+  pinned: boolean;
+  operatorId: string;
+  timestamp: number;
+}
+
+/** message.reactionChanged 的载荷 */
+export interface MessageReactionChangedPayload {
+  conversationId: string;
+  messageId: string;
+  reactions: ReactionItem[];
+}
+
+/** thread.changed 的载荷 */
+export interface ThreadChangedPayload {
+  groupId: string;
+  threadId: string;
+  eventType: string;
+}
+
 export class Ops {
   static readonly authLogin = new Op<AuthLoginInput, void>('auth.login');
   static readonly authLogout = new Op<void, void>('auth.logout');
@@ -889,6 +1261,19 @@ export class Ops {
   static readonly messageDelete = new Op<MessageDeleteInput, void>('message.delete');
   static readonly messageSendReadAck = new Op<MessageSendReadAckInput, void>('message.sendReadAck');
   static readonly messageDownloadAttachment = new Op<MessageDownloadAttachmentInput, MessageDownloadAttachmentOutput>('message.downloadAttachment');
+  static readonly messageEdit = new Op<MessageEditInput, MessageEditOutput>('message.edit');
+  static readonly messagePin = new Op<MessagePinInput, MessagePinOutput>('message.pin');
+  static readonly messageUnpin = new Op<MessageUnpinInput, void>('message.unpin');
+  static readonly messageLoadPinned = new Op<MessageLoadPinnedInput, MessageLoadPinnedOutput>('message.loadPinned');
+  static readonly messageForward = new Op<MessageForwardInput, MessageForwardOutput>('message.forward');
+  static readonly messageForwardCombine = new Op<MessageForwardCombineInput, MessageForwardCombineOutput>('message.forwardCombine');
+  static readonly messageDownloadCombine = new Op<MessageDownloadCombineInput, MessageDownloadCombineOutput>('message.downloadCombine');
+  static readonly messageReport = new Op<MessageReportInput, void>('message.report');
+  static readonly messageReactionAdd = new Op<MessageReactionAddInput, void>('message.reactionAdd');
+  static readonly messageReactionRemove = new Op<MessageReactionRemoveInput, void>('message.reactionRemove');
+  static readonly messageReactionList = new Op<MessageReactionListInput, MessageReactionListOutput>('message.reactionList');
+  static readonly messageReactionDetail = new Op<MessageReactionDetailInput, MessageReactionDetailOutput>('message.reactionDetail');
+  static readonly messageTranslate = new Op<MessageTranslateInput, MessageTranslateOutput>('message.translate');
   static readonly contactLoadList = new Op<void, ContactLoadListOutput>('contact.loadList');
   static readonly contactSearchUser = new Op<ContactSearchUserInput, ContactSearchUserOutput>('contact.searchUser');
   static readonly contactSendRequest = new Op<ContactSendRequestInput, void>('contact.sendRequest');
@@ -907,6 +1292,12 @@ export class Ops {
   static readonly groupLeave = new Op<GroupLeaveInput, void>('group.leave');
   static readonly groupDestroy = new Op<GroupDestroyInput, void>('group.destroy');
   static readonly groupTransferOwner = new Op<GroupTransferOwnerInput, void>('group.transferOwner');
+  static readonly threadCreate = new Op<ThreadCreateInput, ThreadCreateOutput>('thread.create');
+  static readonly threadLoadList = new Op<ThreadLoadListInput, ThreadLoadListOutput>('thread.loadList');
+  static readonly threadFetchDetail = new Op<ThreadFetchDetailInput, ThreadFetchDetailOutput>('thread.fetchDetail');
+  static readonly threadUpdateName = new Op<ThreadUpdateNameInput, void>('thread.updateName');
+  static readonly threadLeave = new Op<ThreadLeaveInput, void>('thread.leave');
+  static readonly threadDestroy = new Op<ThreadDestroyInput, void>('thread.destroy');
   static readonly membersSelect = new Op<MembersSelectInput, MembersSelectOutput>('members.select');
   static readonly contactPick = new Op<ContactPickInput, ContactPickOutput>('contact.pick');
   static readonly mediaPickImage = new Op<MediaPickImageInput, MediaPickImageOutput>('media.pickImage');
@@ -934,6 +1325,10 @@ export class Ops {
   static readonly messageSendCardFlow = new Op<MessageSendCardFlowInput, void>('message.sendCardFlow');
   static readonly messageSendVoiceFlow = new Op<MessageSendVoiceFlowInput, void>('message.sendVoiceFlow');
   static readonly messageRecallFlow = new Op<MessageRecallFlowInput, void>('message.recallFlow');
+  static readonly messageForwardFlow = new Op<MessageForwardFlowInput, void>('message.forwardFlow');
+  static readonly messageForwardCombineFlow = new Op<MessageForwardCombineFlowInput, void>('message.forwardCombineFlow');
+  static readonly messageReportFlow = new Op<MessageReportFlowInput, void>('message.reportFlow');
+  static readonly threadCreateFlow = new Op<ThreadCreateFlowInput, ThreadCreateFlowOutput>('thread.createFlow');
 }
 
 export class Intents {
@@ -959,6 +1354,11 @@ export class Intents {
   static readonly conversationsNewChatTap = new Intent<void>('conversations.newChatTap');
   static readonly newChatContactTap = new Intent<NewChatContactTapPayload>('newChat.contactTap');
   static readonly newChatCreateGroupTap = new Intent<void>('newChat.createGroupTap');
+  static readonly messageQuoteTap = new Intent<MessageQuoteTapPayload>('message.quoteTap');
+  static readonly messageCombineTap = new Intent<MessageCombineTapPayload>('message.combineTap');
+  static readonly messageThreadTap = new Intent<MessageThreadTapPayload>('message.threadTap');
+  static readonly chatPinnedBannerTap = new Intent<ChatPinnedBannerTapPayload>('chat.pinnedBannerTap');
+  static readonly groupDetailThreadsTap = new Intent<GroupDetailThreadsTapPayload>('groupDetail.threadsTap');
 }
 
 export class PageIds {
@@ -994,6 +1394,18 @@ export class PageIds {
   static readonly voiceRecorder: string = 'voiceRecorder';
   /** 确认框 */
   static readonly confirmDialog: string = 'confirmDialog';
+  /** 合并转发聊天记录详情 */
+  static readonly combineDetail: string = 'combineDetail';
+  /** 会话置顶消息列表 */
+  static readonly pinnedMessages: string = 'pinnedMessages';
+  /** 选择举报原因并填写说明 */
+  static readonly reportMessage: string = 'reportMessage';
+  /** 群话题列表 */
+  static readonly threadList: string = 'threadList';
+  /** 群话题聊天页 */
+  static readonly threadChat: string = 'threadChat';
+  /** 选择转发目标会话（联系人或群组） */
+  static readonly forwardTarget: string = 'forwardTarget';
 }
 
 export class EventNames {
@@ -1016,6 +1428,14 @@ export class EventNames {
   /** kit 会先尝试通过 tokenProvider 续期 */
   static readonly authTokenWillExpire: string = 'auth.tokenWillExpire';
   static readonly authTokenExpired: string = 'auth.tokenExpired';
+  /** 消息内容被编辑 */
+  static readonly messageEdited: string = 'message.edited';
+  /** 消息置顶状态变更 */
+  static readonly messagePinnedChanged: string = 'message.pinnedChanged';
+  /** 消息表情回应变更 */
+  static readonly messageReactionChanged: string = 'message.reactionChanged';
+  /** 群话题创建、更新、解散或成员变更 */
+  static readonly threadChanged: string = 'thread.changed';
 }
 
 export class FeatureIds {
@@ -1096,6 +1516,8 @@ export class MessageTypeIds {
   static readonly location: string = 'location';
   /** 名片 */
   static readonly userCard: string = 'userCard';
+  /** 合并转发消息，预览为 [聊天记录] */
+  static readonly combine: string = 'combine';
 }
 
 export class BuiltinPluginIds {
@@ -1109,6 +1531,16 @@ export class BuiltinPluginIds {
   static readonly media: string = 'builtin.media';
   /** 录音、发送、语音气泡和播放 */
   static readonly voice: string = 'builtin.voice';
+  /** 消息引用回复：输入框引用预览条、气泡内引用块、点击回跳原消息 */
+  static readonly quote: string = 'builtin.quote';
+  /** 消息编辑：已发文本消息编辑与“已编辑”角标展示 */
+  static readonly edit: string = 'builtin.edit';
+  /** 消息置顶：聊天页顶部置顶横幅、置顶/取消置顶与置顶消息列表 */
+  static readonly pin: string = 'builtin.pin';
+  /** 消息转发与多选：单条转发、多选工具栏、逐条/合并转发与聊天记录详情页 */
+  static readonly forward: string = 'builtin.forward';
+  /** 消息举报：举报原因选择弹窗与提交举报 */
+  static readonly report: string = 'builtin.report';
 }
 
 export class FlowNames {
@@ -1134,6 +1566,14 @@ export class FlowNames {
   static readonly messageSendCardFlow: string = 'message.sendCardFlow';
   static readonly messageSendVoiceFlow: string = 'message.sendVoiceFlow';
   static readonly messageRecallFlow: string = 'message.recallFlow';
+  /** 选择转发目标后逐条转发消息 */
+  static readonly messageForwardFlow: string = 'message.forwardFlow';
+  /** 选择转发目标后合并转发为一条聊天记录消息 */
+  static readonly messageForwardCombineFlow: string = 'message.forwardCombineFlow';
+  /** 选择举报分类与说明后提交举报 */
+  static readonly messageReportFlow: string = 'message.reportFlow';
+  /** 基于群消息创建话题并进入话题聊天页 */
+  static readonly threadCreateFlow: string = 'thread.createFlow';
 }
 
 export class ContactAddFlowSteps {
@@ -1226,6 +1666,26 @@ export class MessageSendVoiceFlowSteps {
 export class MessageRecallFlowSteps {
   static readonly confirm: string = 'confirm';
   static readonly recall: string = 'recall';
+}
+
+export class MessageForwardFlowSteps {
+  static readonly selectTarget: string = 'selectTarget';
+  static readonly forward: string = 'forward';
+}
+
+export class MessageForwardCombineFlowSteps {
+  static readonly selectTarget: string = 'selectTarget';
+  static readonly forwardCombine: string = 'forwardCombine';
+}
+
+export class MessageReportFlowSteps {
+  static readonly fillReason: string = 'fillReason';
+  static readonly report: string = 'report';
+}
+
+export class ThreadCreateFlowSteps {
+  static readonly create: string = 'create';
+  static readonly openThread: string = 'openThread';
 }
 
 export class ComposerPlusActions {
@@ -1423,5 +1883,21 @@ export class FlowStepSpecs {
   static readonly messageRecallFlow: ReadonlyArray<FlowStepSpec> = [
     { id: 'confirm', kind: 'op', target: 'dialog.confirm' },
     { id: 'recall', kind: 'op', target: 'message.recall' },
+  ];
+  static readonly messageForwardFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'selectTarget', kind: 'page', target: 'forwardTarget' },
+    { id: 'forward', kind: 'op', target: 'message.forward' },
+  ];
+  static readonly messageForwardCombineFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'selectTarget', kind: 'page', target: 'forwardTarget' },
+    { id: 'forwardCombine', kind: 'op', target: 'message.forwardCombine' },
+  ];
+  static readonly messageReportFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'fillReason', kind: 'page', target: 'reportMessage' },
+    { id: 'report', kind: 'op', target: 'message.report' },
+  ];
+  static readonly threadCreateFlow: ReadonlyArray<FlowStepSpec> = [
+    { id: 'create', kind: 'op', target: 'thread.create' },
+    { id: 'openThread', kind: 'nav', target: 'threadChat' },
   ];
 }

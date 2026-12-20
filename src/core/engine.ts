@@ -9,7 +9,7 @@
  * - 动作扩展点、消息渲染器、插槽、收发消息中间件与主题配置
  */
 
-import type React from 'react';
+import React from 'react';
 import { EventNames } from '../generated/catalog';
 import type { Message, User } from './models';
 import type {
@@ -18,6 +18,7 @@ import type {
   EmPlugin,
   EmPluginApi,
   MessageRenderer,
+  PluginPageFactory,
   SlotRenderer,
 } from './plugin';
 
@@ -269,7 +270,7 @@ function uid(): string {
 
 export class KitEngine {
   /** kit 版本号 */
-  static readonly VERSION = '0.2.2';
+  static readonly VERSION = '0.3.0';
 
   // --- Op 注册表 ---
   private _impls = new Map<string, OpImpl<unknown, unknown>>();
@@ -279,6 +280,7 @@ export class KitEngine {
   // --- 所有权追踪（用于插件冲突检测） ---
   private _opOwners = new Map<string, { pluginId: string; isBuiltin: boolean }>();
   private _rendererOwners = new Map<string, { pluginId: string; isBuiltin: boolean }>();
+  private _pageOwners = new Map<string, { pluginId: string; isBuiltin: boolean }>();
 
   // --- 已安装插件列表 ---
   private _plugins: EmPlugin[] = [];
@@ -304,8 +306,11 @@ export class KitEngine {
   // --- 消息渲染器 ---
   private _messageRenderers = new Map<string, MessageRenderer>();
 
-  // --- 插槽渲染器 ---
-  private _slots = new Map<string, SlotRenderer<unknown>>();
+  // --- 插件页面工厂 ---
+  private _pageFactories = new Map<string, PluginPageFactory>();
+
+  // --- 插槽渲染器（同一插槽支持多个插件按注册顺序叠加渲染，互不覆盖） ---
+  private _slots = new Map<string, SlotRenderer<unknown>[]>();
 
   // --- 消息收发中间件 ---
   private _beforeSendMiddlewares: MessageMiddleware[] = [];
@@ -452,6 +457,16 @@ export class KitEngine {
         this._rendererOwners.set(msgType, { pluginId: plugin.id, isBuiltin });
       };
 
+      const claimPageOwner = (pageId: string) => {
+        const existing = this._pageOwners.get(pageId);
+        if (existing && !existing.isBuiltin && !replacesSet.has(existing.pluginId)) {
+          throw new Error(
+            `插件冲突：页面 '${pageId}' 已被插件 '${existing.pluginId}' 拥有，插件 '${plugin.id}' 试图覆盖`,
+          );
+        }
+        this._pageOwners.set(pageId, { pluginId: plugin.id, isBuiltin });
+      };
+
       const api: EmPluginApi = {
         register: (op, impl) => {
           claimOpOwner(op.name);
@@ -465,10 +480,15 @@ export class KitEngine {
         on: (op, listener) => this.on(op, listener),
         intents: {
           bind: (intent, handler) => this.intents.bind(intent, handler),
+          emit: (intent, payload) => this.intents.emit(intent, payload),
         },
         flows: {
           register: (name, flow) => this.flows.register(name, flow),
           get: (name) => this.flows.get(name),
+        },
+        registerPage: (pageId, factory) => {
+          claimPageOwner(pageId);
+          this.registerPage(pageId, factory);
         },
         registerMessageRenderer: (messageType, renderer) => {
           claimRendererOwner(messageType);
@@ -478,6 +498,10 @@ export class KitEngine {
         customizeActions: (listId, customizer) => this.customizeActions(listId, customizer),
         useBeforeSend: (fn) => this.useBeforeSend(fn),
         useAfterReceive: (fn) => this.useAfterReceive(fn),
+        emitKitEvent: (name, payload) => this.emitKitEvent(name, payload),
+        onKitEvent: (name, cb) => this.onKitEvent(name, cb),
+        run: (op, input) => this.run(op, input),
+        runFlow: (flowName, initialData) => this.runFlow(flowName, initialData),
       };
 
       plugin.install(api);
@@ -562,26 +586,49 @@ export class KitEngine {
     return this._messageRenderers.get(messageType);
   }
 
-  /** 注册全局插槽渲染器 */
-  registerSlot<M = unknown>(slotId: string, renderer: SlotRenderer<M>): void {
-    this._slots.set(slotId, renderer as SlotRenderer<unknown>);
+  /** 全局注册页面工厂（供内置或外部插件扩展命名页面） */
+  registerPage(pageId: string, factory: PluginPageFactory): void {
+    this._pageFactories.set(pageId, factory);
   }
 
-  /** 渲染指定插槽，返回空时回退到默认渲染 */
+  /** 获取指定页面 ID 注册的页面工厂 */
+  getPageFactory(pageId: string): PluginPageFactory | undefined {
+    return this._pageFactories.get(pageId);
+  }
+
+  /** 注册全局插槽渲染器（同一插槽允许多个插件依次挂载，按注册顺序叠加渲染） */
+  registerSlot<M = unknown>(slotId: string, renderer: SlotRenderer<M>): void {
+    const list = this._slots.get(slotId) ?? [];
+    list.push(renderer as SlotRenderer<unknown>);
+    this._slots.set(slotId, list);
+  }
+
+  /** 渲染指定插槽，支持多渲染器有序叠加；全部返回空时回退到默认渲染 */
   renderSlot<M = unknown>(
     slotId: string,
     model: M,
     defaultRender?: () => React.ReactElement | null,
   ): React.ReactElement | null {
-    const renderer = this._slots.get(slotId);
-    if (!renderer) {
+    const renderers = this._slots.get(slotId);
+    if (!renderers || renderers.length === 0) {
       return defaultRender ? defaultRender() : null;
     }
-    const result = renderer({ engine: this }, model, defaultRender);
-    if (result === null || result === undefined) {
+    // 收集所有返回非空元素的渲染器输出
+    const elements: React.ReactElement[] = [];
+    for (let i = 0; i < renderers.length; i++) {
+      const fn = renderers[i]!;
+      const el = fn({ engine: this }, model, defaultRender);
+      if (el !== null && el !== undefined) {
+        elements.push(React.cloneElement(el, { key: el.key ?? `${slotId}-${i}` }));
+      }
+    }
+    if (elements.length === 0) {
       return defaultRender ? defaultRender() : null;
     }
-    return result;
+    if (elements.length === 1) {
+      return elements[0]!;
+    }
+    return React.createElement(React.Fragment, null, ...elements);
   }
 
   // ---- 消息收发中间件管道 ----
@@ -786,6 +833,7 @@ export class KitEngine {
     this._listeners.clear();
     this._opOwners.clear();
     this._rendererOwners.clear();
+    this._pageOwners.clear();
     this._plugins = [];
     this._intentHandlers.clear();
     this._flows.clear();
@@ -794,6 +842,7 @@ export class KitEngine {
     this._kitEventListeners.clear();
     this._actionCustomizers.clear();
     this._messageRenderers.clear();
+    this._pageFactories.clear();
     this._slots.clear();
     this._beforeSendMiddlewares = [];
     this._afterReceiveMiddlewares = [];

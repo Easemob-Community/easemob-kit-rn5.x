@@ -57,13 +57,19 @@ import {
 } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
 import {
+  ActionListIds,
   EventNames,
   FeatureIds,
   FlowNames,
   Intents,
+  MessageLongPressActions,
   Ops,
+  PageIds,
   SlotIds,
 } from '../generated/catalog';
+import type { EmActionItem } from '../core/plugin';
+import { MULTI_SELECT_ENTER_EVENT } from '../plugins/phase2BuiltinPlugins';
+import { formatMessagePreview } from './ConversationListPage';
 import { EM_COLORS } from '../theme';
 
 /** 常用快捷表情列表 */
@@ -206,6 +212,17 @@ function renderDefaultMessageBody(
           <Text style={subStyle}>个人名片 · ID: {msg.card?.userId || ''}</Text>
         </View>
       );
+    case MessageType.Combine:
+      return (
+        <View style={styles.cardBody} testID={`msg-combine-default-${msg.messageId}`}>
+          <Text style={textStyle}>📋 {msg.combine?.title || '聊天记录'}</Text>
+          {msg.combine?.summary ? (
+            <Text style={subStyle} numberOfLines={3}>
+              {msg.combine.summary}
+            </Text>
+          ) : null}
+        </View>
+      );
     case MessageType.Text:
     default:
       return (
@@ -247,8 +264,15 @@ export default function ChatPage({
   const [downloadedIds, setDownloadedIds] = useState<Record<string, boolean>>({});
   // 语音自动停止播放定时器引用
   const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 消息列表 FlatList 引用（用于点击引用块滚动定位原消息）
+  const listRef = useRef<FlatList<Message>>(null);
+  // 引用跳转后短时高亮的目标消息 ID
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  // 多选模式状态及已选消息 ID 集合
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
 
-  // 订阅附件上传与下载进度事件，并确保卸载时清理语音播放定时器
+  // 订阅附件上传与下载进度事件、多选进入事件与引用跳转定位事件
   useEffect(() => {
     const unsubUpload = kit.onKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, (payload) => {
       const p = payload as { messageId?: string; localId?: string; progress?: number | null };
@@ -282,15 +306,53 @@ export default function ChatPage({
       const pct = Math.max(0, Math.min(100, Math.round(p.progress)));
       setDownloadProgressMap((prev) => ({ ...prev, [p.messageId!]: pct }));
     });
+
+    // 监听多选模式进入事件（由 builtin.forward 触发）
+    const unsubMulti = kit.onKitEvent(MULTI_SELECT_ENTER_EVENT, (payload) => {
+      const p = payload as { conversationId?: string; initialMessageId?: string };
+      if (p.conversationId && p.conversationId !== conversationId) return;
+      setSelectedMessage(null);
+      setMultiSelectMode(true);
+      setSelectedIds(p.initialMessageId ? { [p.initialMessageId]: true } : {});
+    });
+
+    // 监听定位原消息事件（点击引用块或置顶消息回跳时滚动并短时高亮）
+    const unsubScroll = kit.onKitEvent('chat.scrollToMessage', (payload) => {
+      const p = payload as { conversationId?: string; messageId?: string };
+      if (p.conversationId && p.conversationId !== conversationId) return;
+      if (!p.messageId) return;
+      setHighlightedMsgId(p.messageId);
+      setTimeout(() => {
+        setHighlightedMsgId((curr) => (curr === p.messageId ? null : curr));
+      }, 1800);
+    });
+
     return () => {
       unsubUpload();
       unsubDownload();
+      unsubMulti();
+      unsubScroll();
       if (voiceTimerRef.current) {
         clearTimeout(voiceTimerRef.current);
         voiceTimerRef.current = null;
       }
     };
-  }, [kit]);
+  }, [kit, conversationId]);
+
+  // 高亮消息变化时尝试滚动到对应索引
+  useEffect(() => {
+    if (!highlightedMsgId) return;
+    const idx = messages.findIndex(
+      (m) => m.messageId === highlightedMsgId || m.localId === highlightedMsgId,
+    );
+    if (idx >= 0) {
+      try {
+        listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 });
+      } catch {
+        // 列表尚未完成测量时忽略滚动异常
+      }
+    }
+  }, [highlightedMsgId, messages]);
 
   // 进入聊天页时订阅消息窗口、标记会话已打开、加载历史与清零未读
   useEffect(() => {
@@ -314,6 +376,22 @@ export default function ChatPage({
         })
         .catch(() => {});
     }
+    if (kit.hasOp(Ops.messageLoadPinned.name)) {
+      void kit
+        .run(Ops.messageLoadPinned, {
+          conversationId,
+          type: conversationType,
+        })
+        .catch(() => {});
+    }
+
+    // 默认绑定引用块点击意图：在当前聊天页内滚动并高亮原消息
+    kit.intents.bind(Intents.messageQuoteTap, (payload) => {
+      kit.emitKitEvent('chat.scrollToMessage', {
+        conversationId: payload.conversationId,
+        messageId: payload.quotedMessageId,
+      });
+    });
 
     return () => {
       unsub();
@@ -474,7 +552,161 @@ export default function ChatPage({
     void kit.intents.emit(Intents.messageTap, { messageId: item.messageId });
   };
 
+  /** 切换多选模式下某条消息的选中状态 */
+  const toggleSelectMessage = (messageId: string) => {
+    setSelectedIds((prev) => {
+      const next = { ...prev };
+      if (next[messageId]) delete next[messageId];
+      else next[messageId] = true;
+      return next;
+    });
+  };
+
+  /** 多选模式：退出并清空选中 */
+  const exitMultiSelect = () => {
+    setMultiSelectMode(false);
+    setSelectedIds({});
+  };
+
+  /** 多选模式：逐条转发 */
+  const handleMultiForward = async () => {
+    const ids = Object.keys(selectedIds);
+    if (ids.length === 0) return;
+    exitMultiSelect();
+    if (kit.flows.get(FlowNames.messageForwardFlow)) {
+      await kit.runFlow(FlowNames.messageForwardFlow, { messageIds: ids, targets: [] }).catch(() => {});
+    }
+  };
+
+  /** 多选模式：合并转发 */
+  const handleMultiCombineForward = async () => {
+    const ids = Object.keys(selectedIds);
+    if (ids.length === 0) return;
+    const picked = messages.filter((m) => ids.includes(m.messageId));
+    const summaryLines = picked
+      .slice(0, 4)
+      .map((m) => `${m.from}: ${formatMessagePreview(m)}`)
+      .join('\n');
+    exitMultiSelect();
+    if (kit.flows.get(FlowNames.messageForwardCombineFlow)) {
+      await kit
+        .runFlow(FlowNames.messageForwardCombineFlow, {
+          messageIds: ids,
+          title: `${title || conversationId} 的聊天记录`,
+          summary: summaryLines || `共 ${ids.length} 条消息`,
+          targets: [],
+        })
+        .catch(() => {});
+    }
+  };
+
+  /** 多选模式：批量删除 */
+  const handleMultiDelete = async () => {
+    const ids = Object.keys(selectedIds);
+    if (ids.length === 0) return;
+    exitMultiSelect();
+    for (const id of ids) {
+      if (kit.hasOp(Ops.messageDelete.name)) {
+        await kit.run(Ops.messageDelete, { messageId: id }).catch(() => {});
+      } else {
+        dataLayer.removeMessageById(id);
+      }
+    }
+  };
+
+  /** 生成当前长按消息的默认动作列表，并通过 ActionListIds.messageLongPress 扩展点解析 */
+  const resolvedLongPressActions = useMemo<EmActionItem[]>(() => {
+    if (!selectedMessage) return [];
+    const msg = selectedMessage;
+    const defaults: EmActionItem[] = [
+      {
+        id: MessageLongPressActions.copy,
+        label: '复制',
+        visible: msg.type === MessageType.Text,
+        perform: () => handleCopy(msg),
+      },
+      {
+        id: MessageLongPressActions.reply,
+        label: '引用',
+        visible: false,
+        unavailableFeatureId: 'message.quote',
+        perform: () => kit.emitFeatureUnavailable('message.quote'),
+      },
+      {
+        id: MessageLongPressActions.recall,
+        label: '撤回',
+        visible: true,
+        perform: () => void handleRecall(msg),
+      },
+      {
+        id: MessageLongPressActions.delete,
+        label: '删除',
+        style: 'destructive',
+        visible: true,
+        perform: () => void handleDelete(msg),
+      },
+      {
+        id: MessageLongPressActions.forward,
+        label: '转发',
+        visible: true,
+        unavailableFeatureId: FeatureIds.messageForward,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messageForward),
+      },
+      {
+        id: MessageLongPressActions.multiSelect,
+        label: '多选',
+        visible: false,
+        unavailableFeatureId: FeatureIds.messageMultiSelect,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messageMultiSelect),
+      },
+      {
+        id: MessageLongPressActions.reaction,
+        label: '表情回应',
+        visible: false,
+        unavailableFeatureId: FeatureIds.messageReaction,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messageReaction),
+      },
+      {
+        id: MessageLongPressActions.translate,
+        label: '翻译',
+        visible: true,
+        unavailableFeatureId: FeatureIds.messageTranslate,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messageTranslate),
+      },
+      {
+        id: MessageLongPressActions.pin,
+        label: '置顶',
+        visible: false,
+        unavailableFeatureId: FeatureIds.messagePin,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messagePin),
+      },
+      {
+        id: MessageLongPressActions.edit,
+        label: '编辑',
+        visible: false,
+        unavailableFeatureId: FeatureIds.messageEdit,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messageEdit),
+      },
+      {
+        id: MessageLongPressActions.report,
+        label: '举报',
+        visible: false,
+        unavailableFeatureId: FeatureIds.messageReport,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messageReport),
+      },
+      {
+        id: MessageLongPressActions.thread,
+        label: '话题',
+        visible: false,
+        unavailableFeatureId: FeatureIds.messageThread,
+        perform: () => kit.emitFeatureUnavailable(FeatureIds.messageThread),
+      },
+    ];
+    return kit.resolveActions(ActionListIds.messageLongPress, msg, defaults, PageIds.chat);
+  }, [kit, selectedMessage]);
+
   const hasDraft = draft.trim().length > 0;
+  const selectedCount = Object.keys(selectedIds).length;
 
   return (
     <KeyboardAvoidingView
@@ -512,6 +744,7 @@ export default function ChatPage({
       {/* 消息列表（点击空白处或拖拽时收起键盘与底部面板） */}
       <Pressable style={styles.listWrapper} onPress={dismissOverlays}>
         <FlatList
+          ref={listRef}
           data={messages}
           keyExtractor={(item) => item.messageId || item.localId}
           contentContainerStyle={styles.listContent}
@@ -519,6 +752,9 @@ export default function ChatPage({
           keyboardShouldPersistTaps="handled"
           renderItem={({ item, index }) => {
             const isSelf = item.direction === MessageDirection.Send;
+            const isHighlighted =
+              highlightedMsgId === item.messageId || highlightedMsgId === item.localId;
+            const isChecked = Boolean(selectedIds[item.messageId]);
             const prevMsg = index > 0 ? messages[index - 1] : undefined;
             const showTimeDivider = shouldShowTimestampDivider(item.timestamp, prevMsg?.timestamp);
             const customRenderer = kit.getMessageRenderer(item.type);
@@ -550,7 +786,24 @@ export default function ChatPage({
                   </View>
                 )}
 
-                <View style={[styles.msgRow, isSelf && styles.msgRowSelf]}>
+                <View
+                  style={[
+                    styles.msgRow,
+                    isSelf && styles.msgRowSelf,
+                    isHighlighted && styles.msgRowHighlighted,
+                  ]}
+                >
+                  {/* 多选模式下每行左侧展示复选框 */}
+                  {multiSelectMode && (
+                    <TouchableOpacity
+                      style={[styles.selectBox, isChecked && styles.selectBoxChecked]}
+                      testID={`msg-select-${item.messageId}`}
+                      onPress={() => toggleSelectMessage(item.messageId)}
+                    >
+                      {isChecked && <Text style={styles.selectBoxMark}>✓</Text>}
+                    </TouchableOpacity>
+                  )}
+
                   {/* 左侧对方头像 */}
                   {!isSelf && (
                     <TouchableOpacity
@@ -587,8 +840,15 @@ export default function ChatPage({
                           : [styles.bubble, isSelf ? styles.bubbleSelf : styles.bubblePeer]
                       }
                       testID={`msg-bubble-${item.messageId}`}
-                      onPress={() => handleMessagePress(item, isSelf)}
+                      onPress={() => {
+                        if (multiSelectMode) {
+                          toggleSelectMessage(item.messageId);
+                          return;
+                        }
+                        handleMessagePress(item, isSelf);
+                      }}
                       onLongPress={() => {
+                        if (multiSelectMode) return;
                         Keyboard.dismiss();
                         setSelectedMessage(item);
                         void kit.intents.emit(Intents.messageLongPress, { messageId: item.messageId });
@@ -599,18 +859,18 @@ export default function ChatPage({
 
                     {kit.renderSlot(SlotIds.messageBubbleBottom, item)}
 
-                    {kit.renderSlot(SlotIds.messageStatus, item, () =>
-                      isSelf && item.status !== MessageStatus.Sent ? (
-                        <Text
-                          style={[
-                            styles.statusText,
-                            item.status === MessageStatus.Failed && styles.statusFailed,
-                          ]}
-                        >
-                          {item.status === MessageStatus.Sending ? '发送中' : '发送失败'}
-                        </Text>
-                      ) : null,
-                    )}
+                    {/* 消息状态区：同时保留发送状态与插槽扩展（如「已编辑」标注） */}
+                    {isSelf && item.status !== MessageStatus.Sent ? (
+                      <Text
+                        style={[
+                          styles.statusText,
+                          item.status === MessageStatus.Failed && styles.statusFailed,
+                        ]}
+                      >
+                        {item.status === MessageStatus.Sending ? '发送中' : '发送失败'}
+                      </Text>
+                    ) : null}
+                    {kit.renderSlot(SlotIds.messageStatus, item)}
                   </View>
 
                   {/* 右侧己方头像 */}
@@ -631,50 +891,29 @@ export default function ChatPage({
         />
       </Pressable>
 
-      {/* 长按消息操作菜单（复制 / 撤回 / 删除 / 转发占位 / 翻译占位 / 取消） */}
-      {selectedMessage && (
+      {/* 长按消息操作菜单（动态由 ActionListIds.messageLongPress 扩展点解析） */}
+      {selectedMessage && !multiSelectMode && (
         <View style={styles.actionBar} testID="message-longpress-menu">
-          <TouchableOpacity
-            style={styles.actionChip}
-            testID="msg-action-copy"
-            onPress={() => handleCopy(selectedMessage)}
-          >
-            <Text style={styles.actionChipText}>复制</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.actionChip}
-            testID="msg-action-recall"
-            onPress={() => void handleRecall(selectedMessage)}
-          >
-            <Text style={styles.actionChipText}>撤回</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.actionChip}
-            testID="msg-action-delete"
-            onPress={() => void handleDelete(selectedMessage)}
-          >
-            <Text style={[styles.actionChipText, styles.dangerText]}>删除</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.actionChip}
-            testID="msg-action-forward"
-            onPress={() => {
-              setSelectedMessage(null);
-              kit.emitFeatureUnavailable(FeatureIds.messageForward);
-            }}
-          >
-            <Text style={styles.actionChipText}>转发</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.actionChip}
-            testID="msg-action-translate"
-            onPress={() => {
-              setSelectedMessage(null);
-              kit.emitFeatureUnavailable(FeatureIds.messageTranslate);
-            }}
-          >
-            <Text style={styles.actionChipText}>翻译</Text>
-          </TouchableOpacity>
+          {resolvedLongPressActions.map((act) => (
+            <TouchableOpacity
+              key={act.id}
+              style={styles.actionChip}
+              testID={`msg-action-${act.id}`}
+              onPress={() => {
+                setSelectedMessage(null);
+                void act.perform();
+              }}
+            >
+              <Text
+                style={[
+                  styles.actionChipText,
+                  act.style === 'destructive' && styles.dangerText,
+                ]}
+              >
+                {act.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
           <TouchableOpacity
             style={styles.actionChip}
             onPress={() => setSelectedMessage(null)}
@@ -685,10 +924,58 @@ export default function ChatPage({
       )}
 
       {/* 输入框上方插槽 */}
-      {kit.renderSlot(SlotIds.composerTop, { conversationId, type: conversationType })}
+      {!multiSelectMode && kit.renderSlot(SlotIds.composerTop, { conversationId, type: conversationType })}
 
-      {/* 底部输入栏：语音切换 / 多行输入框（或按住说话）/ 表情 / 动态「+ 或 发送」 */}
-      <View style={styles.composer} testID="chat-composer">
+      {/* 多选模式下替换输入栏为多选操作工具栏 */}
+      {multiSelectMode ? (
+        <View style={styles.multiToolbar} testID="multi-select-toolbar">
+          <TouchableOpacity
+            style={styles.multiToolBtn}
+            disabled={selectedCount === 0}
+            testID="multi-forward-btn"
+            onPress={() => void handleMultiForward()}
+          >
+            <Text style={[styles.multiToolText, selectedCount === 0 && styles.multiToolDisabled]}>
+              逐条转发({selectedCount})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.multiToolBtn}
+            disabled={selectedCount === 0}
+            testID="multi-combine-btn"
+            onPress={() => void handleMultiCombineForward()}
+          >
+            <Text style={[styles.multiToolText, selectedCount === 0 && styles.multiToolDisabled]}>
+              合并转发
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.multiToolBtn}
+            disabled={selectedCount === 0}
+            testID="multi-delete-btn"
+            onPress={() => void handleMultiDelete()}
+          >
+            <Text
+              style={[
+                styles.multiToolText,
+                styles.dangerText,
+                selectedCount === 0 && styles.multiToolDisabled,
+              ]}
+            >
+              批量删除
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.multiToolBtn}
+            testID="multi-cancel-btn"
+            onPress={exitMultiSelect}
+          >
+            <Text style={styles.actionCancelText}>取消</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        /* 底部输入栏：语音切换 / 多行输入框（或按住说话）/ 表情 / 动态「+ 或 发送」 */
+        <View style={styles.composer} testID="chat-composer">
         <TouchableOpacity
           style={styles.iconBtn}
           testID="composer-voice-btn"
@@ -772,6 +1059,7 @@ export default function ChatPage({
           </TouchableOpacity>
         )}
       </View>
+      )}
 
       {/* 输入框下方插槽 */}
       {kit.renderSlot(SlotIds.composerBottom, { conversationId, type: conversationType })}
@@ -847,6 +1135,42 @@ const styles = StyleSheet.create({
   msgRowSelf: {
     justifyContent: 'flex-end',
   },
+  msgRowHighlighted: {
+    backgroundColor: 'rgba(14,138,120,0.12)',
+    borderRadius: 10,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  selectBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: EM_COLORS.line,
+    backgroundColor: EM_COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+    marginTop: 7,
+  },
+  selectBoxChecked: {
+    backgroundColor: EM_COLORS.brand,
+    borderColor: EM_COLORS.brand,
+  },
+  selectBoxMark: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  multiToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    backgroundColor: EM_COLORS.surface,
+    borderTopWidth: 1,
+    borderTopColor: EM_COLORS.line,
+  },
+  multiToolBtn: { paddingHorizontal: 8, paddingVertical: 6 },
+  multiToolText: { fontSize: 13.5, fontWeight: '600', color: EM_COLORS.brand },
+  multiToolDisabled: { opacity: 0.4 },
   avatarLeft: { marginRight: 8 },
   avatarRight: { marginLeft: 8 },
   msgCol: { maxWidth: '74%', alignItems: 'flex-start' },

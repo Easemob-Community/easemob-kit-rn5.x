@@ -21,6 +21,7 @@ import {
   AddContactPage,
   BuiltinStackAdapter,
   ChatPage,
+  CombineDetailPage,
   ContactListPage,
   ContactRequestListPage,
   ContactRequestStatus,
@@ -36,8 +37,10 @@ import {
   GroupMemberListPage,
   Intents,
   Ops,
+  PinnedMessagesPage,
   UserProfilePage,
 } from '@emkit/react-native';
+import { ThreadChatPage, ThreadListPage } from '@emkit/react-native-thread';
 import {
   DemoUserProfile,
   demoKit,
@@ -57,7 +60,11 @@ type OverlayPage =
   | { kind: 'groupDetail'; groupId: string }
   | { kind: 'contactRequests' }
   | { kind: 'groupList' }
-  | { kind: 'groupMembers'; groupId: string };
+  | { kind: 'groupMembers'; groupId: string }
+  | { kind: 'pinnedMessages'; conversationId: string; type: ConversationType }
+  | { kind: 'combineDetail'; messageId: string }
+  | { kind: 'threadList'; groupId: string }
+  | { kind: 'threadChat'; groupId: string; threadId: string; messageId?: string };
 
 export default function App(): React.ReactElement {
   const [ready, setReady] = useState(false);
@@ -150,6 +157,19 @@ export default function App(): React.ReactElement {
         });
         demoKit.intents.bind(Intents.groupDetailMembersTap, ({ groupId }) => {
           setOverlay({ kind: 'groupMembers', groupId });
+        });
+        // 绑定二期页面意图：置顶列表、合并转发详情、群话题列表与话题聊天页
+        demoKit.intents.bind(Intents.chatPinnedBannerTap, ({ conversationId, type }) => {
+          setOverlay({ kind: 'pinnedMessages', conversationId, type });
+        });
+        demoKit.intents.bind(Intents.messageCombineTap, ({ messageId }) => {
+          setOverlay({ kind: 'combineDetail', messageId });
+        });
+        demoKit.intents.bind(Intents.groupDetailThreadsTap, ({ groupId }) => {
+          setOverlay({ kind: 'threadList', groupId });
+        });
+        demoKit.intents.bind(Intents.messageThreadTap, ({ groupId, threadId, messageId }) => {
+          setOverlay({ kind: 'threadChat', groupId, threadId, messageId });
         });
 
         setReady(true);
@@ -319,6 +339,64 @@ export default function App(): React.ReactElement {
             dataLayer={dataLayer}
             groupId={overlay.groupId}
             onBack={() => setOverlay({ kind: 'groupDetail', groupId: overlay.groupId })}
+          />
+        );
+      case 'pinnedMessages':
+        return (
+          <PinnedMessagesPage
+            kit={demoKit}
+            dataLayer={dataLayer}
+            conversationId={overlay.conversationId}
+            conversationType={overlay.type}
+            onSelectMessage={(msgId) => {
+              setOverlay({
+                kind: 'chat',
+                conversationId: overlay.conversationId,
+                type: overlay.type,
+              });
+              setTimeout(() => {
+                demoKit.emitKitEvent('chat.scrollToMessage', {
+                  conversationId: overlay.conversationId,
+                  messageId: msgId,
+                });
+              }, 100);
+            }}
+            onBack={() =>
+              setOverlay({
+                kind: 'chat',
+                conversationId: overlay.conversationId,
+                type: overlay.type,
+              })
+            }
+          />
+        );
+      case 'combineDetail':
+        return (
+          <CombineDetailPage
+            kit={demoKit}
+            messageId={overlay.messageId}
+            onBack={() => setOverlay(null)}
+          />
+        );
+      case 'threadList':
+        return (
+          <ThreadListPage
+            kit={demoKit}
+            dataLayer={dataLayer}
+            groupId={overlay.groupId}
+            onBack={() => setOverlay({ kind: 'groupDetail', groupId: overlay.groupId })}
+          />
+        );
+      case 'threadChat':
+        return (
+          <ThreadChatPage
+            kit={demoKit}
+            dataLayer={dataLayer}
+            groupId={overlay.groupId}
+            threadId={overlay.threadId}
+            messageId={overlay.messageId}
+            currentUserId={profile.userId}
+            onBack={() => setOverlay({ kind: 'threadList', groupId: overlay.groupId })}
           />
         );
     }

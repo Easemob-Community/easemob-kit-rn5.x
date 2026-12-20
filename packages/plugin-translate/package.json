@@ -1,0 +1,19 @@
+{
+  "name": "@emkit/react-native-translate",
+  "version": "0.3.0",
+  "description": "环信 UIKit 5.x React Native 独立消息翻译（Translate）插件包",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@emkit/react-native": ">=0.3.0",
+    "react": ">=18.2.0",
+    "react-native": ">=0.73.0"
+  }
+}

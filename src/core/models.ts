@@ -29,4 +29,11 @@ export type {
   Attachment,
   MediaFile,
   UserCard,
+  CombineBody,
+  QuoteRef,
+  ReactionItem,
+  PinnedMessageInfo,
+  ChatThreadInfo,
+  TranslationResult,
+  ForwardTarget,
 } from '../generated/catalog';

@@ -12,17 +12,22 @@ import { registerDefaultOps } from './core/ops';
 import { DataLayer } from './data/DataLayer';
 import { ConversationType, Location, PageIds } from './generated/catalog';
 import ChatPage from './pages/ChatPage';
+import CombineDetailPage from './pages/CombineDetailPage';
 import ConfirmDialogPage from './pages/ConfirmDialogPage';
 import ContactListPage from './pages/ContactListPage';
 import ContactRequestListPage from './pages/ContactRequestListPage';
 import ConversationListPage from './pages/ConversationListPage';
+import ForwardTargetPage from './pages/ForwardTargetPage';
 import GroupInfoFormPage from './pages/GroupInfoFormPage';
 import GroupListPage from './pages/GroupListPage';
 import GroupMemberListPage from './pages/GroupMemberListPage';
 import LocationExamplePage from './pages/LocationExamplePage';
 import MemberSelectPage from './pages/MemberSelectPage';
+import PinnedMessagesPage from './pages/PinnedMessagesPage';
+import ReportMessagePage, { ReportMessageResult } from './pages/ReportMessagePage';
 import RequestComposePage from './pages/RequestComposePage';
 import UserProfilePage from './pages/UserProfilePage';
+import type { ForwardTarget } from './core/models';
 
 /** 全局共享 kit 单例（测试可在 beforeEach 调用 kit.reset()） */
 export const kit = new KitEngine();
@@ -171,6 +176,56 @@ export function createBuiltinAdapter(
       onComplete: (confirmed: boolean) => callbacks.complete(confirmed as never),
       onBack: callbacks.back,
     });
+  });
+
+  // 二期内置页面：置顶消息列表页
+  adapter.registerPage(PageIds.pinnedMessages, (params, callbacks) => {
+    return React.createElement(PinnedMessagesPage, {
+      kit: engine,
+      dataLayer,
+      conversationId: String(params.conversationId ?? ''),
+      conversationType: (params.type as ConversationType) ?? ConversationType.Group,
+      onBack: callbacks.back,
+    });
+  });
+
+  // 二期内置页面：转发目标选择页
+  adapter.registerPage(PageIds.forwardTarget, (_params, callbacks) => {
+    return React.createElement(ForwardTargetPage, {
+      dataLayer,
+      onComplete: (targets: ForwardTarget[]) => callbacks.complete(targets as never),
+      onBack: callbacks.back,
+    });
+  });
+
+  // 二期内置页面：合并转发聊天记录详情页
+  adapter.registerPage(PageIds.combineDetail, (params, callbacks) => {
+    return React.createElement(CombineDetailPage, {
+      kit: engine,
+      messageId: String(params.messageId ?? ''),
+      title: params.title as string | undefined,
+      onBack: callbacks.back,
+    });
+  });
+
+  // 二期内置页面：举报消息原因选择页
+  adapter.registerPage(PageIds.reportMessage, (_params, callbacks) => {
+    return React.createElement(ReportMessagePage, {
+      onComplete: (res: ReportMessageResult) => callbacks.complete(res as never),
+      onBack: callbacks.back,
+    });
+  });
+
+  // 允许外部插件（如 plugin.thread）通过 api.registerPage 注册的页面自动被 BuiltinStackAdapter 渲染
+  adapter.setFallbackResolver((pageId) => {
+    const factory = engine.getPageFactory(pageId);
+    if (!factory) return undefined;
+    return (params, callbacks, sessionId) =>
+      factory(
+        { ...params, kit: engine, dataLayer },
+        callbacks as { complete: (v: unknown) => void; back: () => void },
+        sessionId,
+      );
   });
 
   return adapter;
