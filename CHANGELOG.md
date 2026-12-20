@@ -2,6 +2,16 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.2.5] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.2.5`
+- **修改内容**：
+  1. **零依赖中文拼音首字母与 A–Z / # 分组工具（`src/utils/contactIndex.ts`）**：结合常用姓氏/多音字兜底表与 `zh-CN` `localeCompare` 23 个声母分界字，在 Node / Hermes / JSC / Web 环境下准确提取中文姓名、英文字母 `A`–`Z` 与 `#` 索引首字母，提供 `INDEX_LETTERS`、`getContactInitial`、`compareContactNames`、`groupContactsByLetter` 并在 `src/index.ts` 统一导出。
+  2. **通讯录页字母分组与侧滑索引栏升级（`src/pages/ContactListPage.tsx`）**：保留顶部标题栏、搜索栏、「新的朋友」与「我的群聊」入口区；好友列表升级为按 `A`–`Z` / `#` 分组头展平渲染 + 固定行高精确偏移滚动（兼容 `react-native-web`），支持列表滚动自动联动高亮；右侧叠加竖排 `A–Z #` 索引栏（支持点击与 `PanResponder` 垂直连续滑动定位，当前命中字母以翡翠绿 `#0E8A78` 圆底白字高亮）；按住/滑动索引栏时屏幕中央弹出半透明圆形大号字母提示气泡，松手消失。
+  3. **单元测试与验证（`__tests__/contactIndex.test.tsx`）**：补齐中文/多音姓氏/英文/数字 `#` 首字母与分组排序、以及 `ContactListPage` 分组头/索引栏/中央提示气泡交互单测；全部 7 个测试套件 53 条 Jest 用例、`easemob-uikit-rn5.x` 与 `rn-demo` `tsc --noEmit` 均通过。
+
 ## [0.2.4] - 2026-12-20
 
 - **修改人**：dujiepeng

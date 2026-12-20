@@ -144,6 +144,15 @@ export {
 } from './components/EmNavBar';
 export type { EmNavBarProps, EmIconProps } from './components/EmNavBar';
 
+// 通讯录中文拼音首字母与 A–Z / # 分组工具
+export {
+  INDEX_LETTERS,
+  getContactInitial,
+  compareContactNames,
+  groupContactsByLetter,
+} from './utils/contactIndex';
+export type { ContactSection } from './utils/contactIndex';
+
 // 数据层
 export { DataLayer, DEFAULT_WINDOW_SIZE } from './data/DataLayer';
 
