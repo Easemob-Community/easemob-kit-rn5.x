@@ -1,6 +1,6 @@
 # @emkit/react-native — 环信 UIKit 5.x（React Native）
 
-`@emkit/react-native` 是基于环信官方 `react-native-chat-sdk`（5.x）从头自研的 React Native IM 组件库（当前版本 `0.2.5`），面向第三方开发者提供开箱即用的会话列表、单聊/群聊、通讯录、好友申请与群组管理等完整界面及高度可扩展的底层引擎。
+`@emkit/react-native` 是基于环信官方 `react-native-chat-sdk`（5.x）从头自研的 React Native IM 组件库（当前版本 `0.2.6`），面向第三方开发者提供开箱即用的会话列表、单聊/群聊、通讯录、好友申请与群组管理等完整界面及高度可扩展的底层引擎。
 
 ---
 
@@ -79,10 +79,10 @@ cd ios && pod install && cd ..
 
 ### 4.2 方式一：GitHub Release `.tgz` 离线包集成（推荐）
 
-前往本仓库 GitHub Releases 页面，下载对应 SemVer 版本（例如 `0.2.5`，Tag 不带 `v` 前缀）附带的 `emkit-react-native-0.2.5.tgz` 产物，并在宿主项目中安装：
+前往本仓库 GitHub Releases 页面，下载对应 SemVer 版本（例如 `0.2.6`，Tag 不带 `v` 前缀）附带的 `emkit-react-native-0.2.6.tgz` 产物，并在宿主项目中安装：
 
 ```bash
-npm install ./vendor/emkit-react-native-0.2.5.tgz
+npm install ./vendor/emkit-react-native-0.2.6.tgz
 ```
 
 或在 `package.json` 中直接指定 Release 压缩包地址：
@@ -91,7 +91,7 @@ npm install ./vendor/emkit-react-native-0.2.5.tgz
 {
   "dependencies": {
     "react-native-chat-sdk": "^5.1.0",
-    "@emkit/react-native": "file:./vendor/emkit-react-native-0.2.5.tgz"
+    "@emkit/react-native": "file:./vendor/emkit-react-native-0.2.6.tgz"
   }
 }
 ```
@@ -449,7 +449,69 @@ const unsubDownload = appKit.onKitEvent(ATTACHMENT_DOWNLOAD_PROGRESS_EVENT, (pay
 
 ---
 
-## 八、常见问题排障
+## 八、运行本仓库 Demo 与配套 AppServer
+
+本仓库的 `demo/` 目录内置了完整的 React Native 集成示范工程（原 `rn-demo`），直接通过 `"@emkit/react-native": "file:.."` 依赖当前仓库源码，用于展示与验证账号登录/注册、Token 自动续期、资料同步、用户模糊搜索、7 类消息及自定义位置地图卡片的完整接入方式。
+
+> **说明**：根 `package.json` 的 `"files"` 字段仅包含 `["src", "CHANGELOG.md", "README.md"]`，`demo/` 不会被打入发布的 `.tgz` 产物中。
+
+### 8.1 配套服务端：AppServer（`server-demo`）
+
+`@emkit/react-native` 严格遵守分层边界，不直接请求业务服务端。Demo 的账号注册/登录、Token 签发等业务能力由配套开源服务端仓库提供：
+
+- **仓库地址**：[`https://github.com/Easemob-Community/server-demo`](https://github.com/Easemob-Community/server-demo)
+- **提供的核心能力**：
+  - 业务账号注册与登录（`POST /api/register`、`POST /api/login`），自动在环信侧创建对应 IM 用户并返回 JWT；
+  - 环信 User Token 签发与续期（`POST /api/im/token`），供 Demo 的 `tokenProvider` 调用；
+  - 用户资料查询与修改（`GET /api/me`、`PATCH /api/me`、`POST /api/users/batch`），供 Demo 的 `userProvider` 与「我的」页面使用；
+  - 业务侧用户模糊搜索（`GET /api/users/search`），供 Demo 通过 `override(Ops.contactSearchUser, ...)` 接入「添加好友」；
+  - 位置消息静态地图缩略图（`GET /api/mock-map`），供 Demo 位置地图卡片扩展点示范使用。
+
+**3 步本地启动 AppServer**：
+
+```bash
+# 1. 克隆配套服务端仓库并安装依赖（需 Node.js >= 20）
+git clone https://github.com/Easemob-Community/server-demo.git
+cd server-demo && npm install
+
+# 2. 复制环境变量模板并填写环信控制台的 AppKey / Client ID / Client Secret 等配置
+cp .env.example .env
+
+# 3. 启动本地服务（默认监听 http://localhost:3000）
+npm run dev
+```
+
+> **提示**：请勿将包含 `EASEMOB_CLIENT_ID` / `EASEMOB_CLIENT_SECRET` 的 `.env` 提交到代码仓库，也不要在任何客户端代码中硬编码服务端密钥。
+
+### 8.2 安装、验证与运行 `demo/`
+
+1. **检查 Demo 配置**：确认 [`demo/src/easemobConfig.ts`](./demo/src/easemobConfig.ts) 中的 `EASEMOB_APP_KEY` 与 `server-demo` 保持一致；`APP_SERVER_BASE` 默认在 iOS / 本地单测指向 `http://localhost:3000`，在 Android 模拟器指向 `http://10.0.2.2:3000`。
+2. **安装依赖并运行类型检查与单测**：
+
+```bash
+# 先确保仓库根目录依赖已安装（Demo 单测复用根目录 Jest 环境）
+npm install
+
+# 安装 Demo 依赖
+npm --prefix demo install
+
+# 运行类型检查与联调测试（demo.e2e.test.tsx 会直连本地 http://localhost:3000）
+npm --prefix demo run typecheck
+npm --prefix demo test
+```
+
+3. **启动 Metro 与模拟器 / 真机运行**：
+
+```bash
+cd demo
+npm start          # 启动 Metro 开发服务器
+npm run ios        # 启动 iOS 模拟器（需宿主已配置完整 ios/ 原生工程）
+npm run android    # 启动 Android 模拟器（需宿主已配置完整 android/ 原生工程）
+```
+
+---
+
+## 九、常见问题排障
 
 | 问题现象 | 原因与解决方法 |
 | :--- | :--- |
@@ -462,7 +524,7 @@ const unsubDownload = appKit.onKitEvent(ATTACHMENT_DOWNLOAD_PROGRESS_EVENT, (pay
 
 ---
 
-## 九、文档导航
+## 十、文档导航
 
 - [深度自定义与扩展指南（docs/customization.md）](./docs/customization.md)：涵盖五档 UI 定制、四档 Op 行为介入、消息管道中间件、全局消息渲染器（含真实位置静态地图卡片收发双方向完整示例）、路由改绑、流程编排与插件开发。
 - [版本变更日志（CHANGELOG.md）](./CHANGELOG.md)：记录每个版本的功能演进与接口变更。

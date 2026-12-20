@@ -1,0 +1,22 @@
+# React Native
+node_modules/
+.metro-health-check*
+.env
+
+# Android
+android/
+*.keystore
+!debug.keystore
+
+# iOS
+ios/
+*.xcworkspace
+Pods/
+
+# Build
+*.jsbundle
+dist/
+
+# Misc
+.DS_Store
+*.log

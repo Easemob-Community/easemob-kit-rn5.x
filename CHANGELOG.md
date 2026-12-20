@@ -2,6 +2,16 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.2.6] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.2.6`
+- **修改内容**：
+  1. **内置 Demo 迁移合并（`demo/`）**：将原独立 `rn-demo` 完整源码与测试迁移至本仓库 `demo/` 目录，统一通过 `"@emkit/react-native": "file:.."` 依赖本地源码，并同步调整 `demo/package.json` 的 `test` 脚本相对路径；根目录 `package.json` 的 `"files"` 保持仅打包 `["src", "CHANGELOG.md", "README.md"]`（不含 `demo/`），并在 `.gitignore` 忽略 `demo/node_modules/`、`demo/.env` 与 `demo/.metro-health-check*`。
+  2. **根与 Demo 测试隔离与全量验证**：将根 `package.json` 的 Jest `testMatch` 收敛为 `<rootDir>/__tests__/**/*.test.{ts,tsx}`，避免根单测误扫 `demo/__tests__/`；仓库根目录（7 套件 53 用例）与 `demo/`（2 套件 4 用例，含真实 `server-demo` 联调）的 `tsc --noEmit` 与 Jest 全部通过。
+  3. **完善 README Demo 与 AppServer 指引（`README.md`）**：新增「八、运行本仓库 Demo 与配套 AppServer」章节，提供 `demo/` 安装/单测/运行说明，明确关联配套服务端仓库 `https://github.com/Easemob-Community/server-demo` 及其核心能力与 3 步本地启动方式。
+
 ## [0.2.5] - 2026-12-20
 
 - **修改人**：dujiepeng

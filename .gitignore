@@ -11,3 +11,8 @@ example/android/app/build/
 example/.metro-health-check*
 
 example/android/app/.cxx/
+
+# Demo app generated/build artifacts
+demo/node_modules/
+demo/.env
+demo/.metro-health-check*
