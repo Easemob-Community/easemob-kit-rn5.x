@@ -247,18 +247,32 @@ export default function ChatPage({
   /** 长按消息：撤回 */
   const handleRecall = async (msg: Message) => {
     setSelectedMessage(null);
-    if (kit.flows.get(FlowNames.messageRecallFlow)) {
-      await kit.runFlow(FlowNames.messageRecallFlow, { messageId: msg.messageId });
-    } else if (kit.hasOp(Ops.messageRecall.name)) {
-      await kit.run(Ops.messageRecall, { messageId: msg.messageId });
+    try {
+      if (kit.flows.get(FlowNames.messageRecallFlow)) {
+        await kit.runFlow(FlowNames.messageRecallFlow, { messageId: msg.messageId });
+      } else if (kit.hasOp(Ops.messageRecall.name)) {
+        await kit.run(Ops.messageRecall, { messageId: msg.messageId });
+      }
+    } catch (e) {
+      kit.emitKitEvent(EventNames.feedback, {
+        type: 'error',
+        message: e instanceof Error ? e.message : '撤回消息失败',
+      });
     }
   };
 
   /** 长按消息：删除 */
   const handleDelete = async (msg: Message) => {
     setSelectedMessage(null);
-    if (kit.hasOp(Ops.messageDelete.name)) {
-      await kit.run(Ops.messageDelete, { messageId: msg.messageId });
+    try {
+      if (kit.hasOp(Ops.messageDelete.name)) {
+        await kit.run(Ops.messageDelete, { messageId: msg.messageId });
+      }
+    } catch (e) {
+      kit.emitKitEvent(EventNames.feedback, {
+        type: 'error',
+        message: e instanceof Error ? e.message : '删除消息失败',
+      });
     }
   };
 

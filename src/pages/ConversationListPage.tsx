@@ -154,6 +154,9 @@ export default function ConversationListPage({
                 pinned: !item.isPinned,
               })
               .catch(() => {});
+          } else {
+            // 未注册 SDK Op 时降级更新本地数据层置顶状态
+            dataLayer.updateConversationPinned(item.type, item.conversationId, !item.isPinned);
           }
         },
       },
@@ -167,6 +170,9 @@ export default function ConversationListPage({
                 type: item.type,
               })
               .catch(() => {});
+          } else {
+            // 未注册 SDK Op 时降级清零本地未读数
+            dataLayer.updateConversationUnread(item.type, item.conversationId, 0);
           }
         },
       },

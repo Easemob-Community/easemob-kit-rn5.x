@@ -269,7 +269,7 @@ function uid(): string {
 
 export class KitEngine {
   /** kit 版本号 */
-  static readonly VERSION = '0.2.0';
+  static readonly VERSION = '0.2.1';
 
   // --- Op 注册表 ---
   private _impls = new Map<string, OpImpl<unknown, unknown>>();

@@ -2,6 +2,17 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.2.1] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.2.1`
+- **修改内容**：
+  1. **修复 `ConfirmDialogPage` 取消按钮双重弹出导航栈问题**：取消按钮仅调用 `onComplete(false)`，移除多余的 `onBack()`，避免在 `BuiltinStackAdapter` / `ReactNavigationAdapter` 中连续 pop 两层页面。
+  2. **修复 `ChatPage` 长按撤回与删除消息异常未捕获问题**：为 `handleRecall` / `handleDelete` 补充 `try/catch` 并在失败时发出 `EventNames.feedback` 错误反馈，避免触发 Unhandled Promise Rejection。
+  3. **补齐 `ConversationListPage` 长按菜单本地数据层回退**：在未注册 `Ops.conversationSetPinned` / `Ops.conversationMarkRead` 时降级更新 `DataLayer` 置顶与未读数状态，与删除会话行为保持一致。
+  4. **新增全量点击与 7 类消息/附件交互测试（`__tests__/interactions.test.tsx`）**：覆盖会话列表搜索/置顶/标已读/删除二次确认、通讯录与好友申请同意/拒绝、添加好友搜索与附言、多选好友建群、聊天页 7 类消息渲染、4×2 加号面板全部 9 项点击（含下期见事件与位置/名片发送闭环）、长按消息菜单及危险操作二次确认；全部 40 项 Jest 用例与 `tsc --noEmit` 通过。
+
 ## [0.2.0] - 2026-12-20
 
 - **修改人**：dujiepeng

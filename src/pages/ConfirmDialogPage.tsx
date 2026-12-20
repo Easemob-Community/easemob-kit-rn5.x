@@ -35,8 +35,8 @@ export default function ConfirmDialogPage({
             style={styles.cancelBtn}
             testID="confirm-cancel-btn"
             onPress={() => {
+              // 仅调用 onComplete(false)，由适配层单次弹出页面，避免与 onBack 双重 pop 导航栈
               onComplete(false);
-              onBack();
             }}
           >
             <Text style={styles.cancelText}>取消</Text>
