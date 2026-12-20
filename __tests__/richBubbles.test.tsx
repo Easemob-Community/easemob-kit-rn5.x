@@ -27,7 +27,10 @@ import {
   MessageType,
   Ops,
 } from '../src/generated/catalog';
-import ChatPage, { ATTACHMENT_DOWNLOAD_PROGRESS_EVENT } from '../src/pages/ChatPage';
+import ChatPage, {
+  ATTACHMENT_DOWNLOAD_PROGRESS_EVENT,
+  ATTACHMENT_UPLOAD_PROGRESS_EVENT,
+} from '../src/pages/ChatPage';
 
 /** 辅助函数：构造测试消息 */
 function makeMsg(partial: Partial<Message> & { messageId: string; type: MessageType }): Message {
@@ -266,7 +269,7 @@ describe('富媒体气泡与居中时间分组条（v0.2.2）', () => {
     });
 
     // 2. 语音条显示 3" 且初始非播放态
-    expect(view.getByTestId('voice-duration-voice1').props.children).toEqual([3, '"']);
+    expect(view.getByTestId('voice-duration-voice1').props.children).toBe('3"');
     expect(view.getByTestId('voice-wave-voice1').props.accessibilityState).toEqual({
       busy: false,
     });
@@ -301,5 +304,205 @@ describe('富媒体气泡与居中时间分组条（v0.2.2）', () => {
     expect(view.getByTestId('voice-wave-voice1').props.accessibilityState).toEqual({
       busy: false,
     });
+  });
+
+  it('底部输入栏统一图标尺寸（36×36 / 20pt）并启用多行 TextInput 与 flex-end 底对齐', () => {
+    const kit = new KitEngine();
+    const dl = new DataLayer();
+
+    const view = render(
+      <ChatPage
+        kit={kit}
+        dataLayer={dl}
+        conversationId="peer1"
+        conversationType={ConversationType.Single}
+      />,
+    );
+
+    // 1. 输入栏容器使用 flex-end 底对齐
+    const composer = view.getByTestId('chat-composer');
+    expect(composer.props.style).toMatchObject({ alignItems: 'flex-end' });
+
+    // 2. TextInput 开启 multiline
+    const input = view.getByTestId('chat-input');
+    expect(input.props.multiline).toBe(true);
+
+    // 3. 语音、emoji、加号按钮尺寸与图标字号完全一致
+    const voiceBtn = view.getByTestId('composer-voice-btn');
+    const emojiBtn = view.getByTestId('composer-emoji-btn');
+    const plusBtn = view.getByTestId('composer-plus-btn');
+    expect(voiceBtn.props.style).toMatchObject({ width: 36, height: 36 });
+    expect(emojiBtn.props.style).toMatchObject({ width: 36, height: 36 });
+    expect(plusBtn.props.style).toMatchObject({ width: 36, height: 36 });
+  });
+
+  it('全附件（图片、视频、文件、语音）上传与下载双进度及文件卡片收发方文案区分', async () => {
+    const kit = new KitEngine();
+    const dl = new DataLayer();
+
+    // 构造 4 条发送中的附件消息 + 1 条接收方图片 + 1 条接收方语音
+    dl.upsertMessage(
+      makeMsg({
+        messageId: 'up-file',
+        localId: 'loc-up-file',
+        type: MessageType.File,
+        direction: MessageDirection.Send,
+        status: MessageStatus.Sending,
+        timestamp: 1700000010000,
+        attachment: { fileName: '发出的合同.pdf', sizeBytes: 20480 },
+      }),
+    );
+    dl.upsertMessage(
+      makeMsg({
+        messageId: 'up-img',
+        localId: 'loc-up-img',
+        type: MessageType.Image,
+        direction: MessageDirection.Send,
+        status: MessageStatus.Sending,
+        timestamp: 1700000011000,
+        attachment: { localPath: '/tmp/send.jpg', width: 300, height: 200 },
+      }),
+    );
+    dl.upsertMessage(
+      makeMsg({
+        messageId: 'up-video',
+        localId: 'loc-up-video',
+        type: MessageType.Video,
+        direction: MessageDirection.Send,
+        status: MessageStatus.Sending,
+        timestamp: 1700000012000,
+        attachment: { durationMs: 12000, localPath: '/tmp/send.mp4' },
+      }),
+    );
+    dl.upsertMessage(
+      makeMsg({
+        messageId: 'up-voice',
+        localId: 'loc-up-voice',
+        type: MessageType.Voice,
+        direction: MessageDirection.Send,
+        status: MessageStatus.Sending,
+        timestamp: 1700000013000,
+        attachment: { durationMs: 4000, localPath: '/tmp/send.amr' },
+      }),
+    );
+    dl.upsertMessage(
+      makeMsg({
+        messageId: 'dl-img',
+        type: MessageType.Image,
+        direction: MessageDirection.Receive,
+        status: MessageStatus.Received,
+        timestamp: 1700000014000,
+        attachment: { remoteUrl: 'https://example.com/recv.png', width: 300, height: 200 },
+      }),
+    );
+    dl.upsertMessage(
+      makeMsg({
+        messageId: 'dl-voice',
+        type: MessageType.Voice,
+        direction: MessageDirection.Receive,
+        status: MessageStatus.Received,
+        timestamp: 1700000015000,
+        attachment: { durationMs: 5000, remoteUrl: 'https://example.com/recv.amr' },
+      }),
+    );
+
+    const view = render(
+      <ChatPage
+        kit={kit}
+        dataLayer={dl}
+        conversationId="peer1"
+        conversationType={ConversationType.Single}
+      />,
+    );
+
+    // 1. 推送 4 类附件发送上传进度 + 接收方图片/语音下载进度
+    act(() => {
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-file',
+        localId: 'loc-up-file',
+        progress: 55,
+      });
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-img',
+        localId: 'loc-up-img',
+        progress: 42,
+      });
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-video',
+        localId: 'loc-up-video',
+        progress: 35,
+      });
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-voice',
+        localId: 'loc-up-voice',
+        progress: 60,
+      });
+      kit.emitKitEvent(ATTACHMENT_DOWNLOAD_PROGRESS_EVENT, {
+        messageId: 'dl-img',
+        progress: 76,
+      });
+      kit.emitKitEvent(ATTACHMENT_DOWNLOAD_PROGRESS_EVENT, {
+        messageId: 'dl-voice',
+        progress: 80,
+      });
+    });
+
+    // 校验发送方文件卡片显示「上传中 55%」与进度条
+    expect(view.getByTestId('file-meta-up-file').props.children).toBe('20.0 KB · 上传中 55%');
+    expect(view.getByTestId('file-progress-bar-up-file')).toBeTruthy();
+
+    // 校验图片上传与下载双进度蒙层
+    expect(view.getByTestId('image-progress-up-img').props.children).toBe('上传 42%');
+    expect(view.getByTestId('image-progress-dl-img').props.children).toBe('下载 76%');
+
+    // 校验视频上传进度百分比
+    expect(view.getByTestId('video-state-progress-up-video').props.children).toEqual([35, '%']);
+
+    // 校验语音上传与下载双进度文案
+    expect(view.getByTestId('voice-duration-up-voice').props.children).toBe('上传中 60%');
+    expect(view.getByTestId('voice-duration-dl-voice').props.children).toBe('下载中 80%');
+
+    // 2. 模拟上传完成（清理进度并切为 Sent）
+    act(() => {
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-file',
+        localId: 'loc-up-file',
+        progress: null,
+      });
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-img',
+        localId: 'loc-up-img',
+        progress: null,
+      });
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-video',
+        localId: 'loc-up-video',
+        progress: null,
+      });
+      kit.emitKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, {
+        messageId: 'up-voice',
+        localId: 'loc-up-voice',
+        progress: null,
+      });
+      dl.upsertMessage(
+        makeMsg({
+          messageId: 'up-file',
+          localId: 'loc-up-file',
+          type: MessageType.File,
+          direction: MessageDirection.Send,
+          status: MessageStatus.Sent,
+          timestamp: 1700000010000,
+          attachment: { fileName: '发出的合同.pdf', sizeBytes: 20480 },
+        }),
+      );
+    });
+
+    // 发送方文件卡片完成后显示「已上传」且隐藏进度条
+    expect(view.getByTestId('file-meta-up-file').props.children).toBe('20.0 KB · 已上传');
+    expect(view.queryByTestId('file-progress-bar-up-file')).toBeNull();
+    // 图片蒙层消失、视频切回播放三角、语音恢复秒数
+    expect(view.queryByTestId('image-progress-up-img')).toBeNull();
+    expect(view.getByTestId('video-state-play-up-video')).toBeTruthy();
+    expect(view.getByTestId('voice-duration-up-voice').props.children).toBe('4"');
   });
 });

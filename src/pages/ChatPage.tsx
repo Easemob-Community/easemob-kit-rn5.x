@@ -1,15 +1,16 @@
 /**
  * src/pages/ChatPage.tsx
  *
- * 聊天页（v0.2.2 微信风富媒体气泡与居中时间分组对齐版，支持单聊与群聊）：
+ * 聊天页（v0.2.3 精细打磨对齐版，支持单聊与群聊）：
  * - KeyboardAvoidingView 键盘避让 + 点击空白区域与拖拽列表收起键盘及底部面板
  * - 居中时间分组条：相邻消息间隔 > 5 分钟显示（HH:mm / 昨天 HH:mm / 星期X HH:mm / M月d日 HH:mm），移除气泡下重复时间戳
  * - 左右圆角彩色头像 + 己方翡翠绿（#0E8A78）微直角气泡 + 对方纯白（#FFFFFF）细边框微直角气泡
- * - 微信风富媒体气泡：视频三态气泡（封面/时长/播放-下载-进度）、文件纯白卡片（按后缀着色图标与进度条）、
- *   纯净圆角图片（无多余外框）、语音弹性宽度条（三道声波 1→2→3 逐级律动动画）
+ * - 微信风富媒体气泡与全附件上传/下载双进度：视频气泡（封面/时长/播放-下载-上传下载进度）、
+ *   文件纯白卡片（区分收发方上传/下载文案与进度条）、纯净圆角图片（上传/下载蒙层）、
+ *   语音弹性宽度条（三道声波 1→2→3 逐级律动动画 + 上传/下载进度）
  * - 优先调用全局注册的消息渲染器（如宿主自定义位置地图卡片），并自动去除多余外框
  * - 长按消息弹出操作栏（复制 / 撤回 / 删除 / 转发占位 / 翻译占位 / 取消）
- * - 底部输入栏：语音切换按钮（按住说话）+ 输入框 + 表情面板按钮 + 动态「+ / 发送」按钮 + 4×2 加号面板
+ * - 底部输入栏：统一尺寸的语音/表情/加号按钮 + 多行自适应输入框（flex-end 底对齐）+ 4×2 加号面板
  * - 开放全部一期聊天页插槽：chat.banner、message.bubbleTop、message.bubbleBottom、
  *   message.status、composer.top、composer.bottom
  */
@@ -83,6 +84,9 @@ export interface ChatPageProps {
 /** 附件下载进度事件名（由 SdkAdapter.messageDownloadAttachment 派发） */
 export const ATTACHMENT_DOWNLOAD_PROGRESS_EVENT = 'attachment.download.progress';
 
+/** 附件上传进度事件名（由 SdkAdapter.messageSend / messageResend 派发） */
+export const ATTACHMENT_UPLOAD_PROGRESS_EVENT = 'attachment.upload.progress';
+
 /** 判断消息是否应去除外层气泡装饰（图片/视频/文件以及自定义卡片渲染器自带圆角） */
 function isFramelessBubble(msg: Message, hasCustomRenderer: boolean): boolean {
   if (hasCustomRenderer) return true;
@@ -93,13 +97,17 @@ function isFramelessBubble(msg: Message, hasCustomRenderer: boolean): boolean {
   );
 }
 
-/** 计算视频气泡的当前三态（播放 / 待下载 / 下载中） */
+/** 计算视频气泡的当前浮层状态（上传中 / 下载中 / 可播放 / 待下载） */
 function resolveVideoOverlayState(
   msg: Message,
   isSelf: boolean,
   isDownloaded: boolean,
+  uploadProgress: number | undefined,
   downloadProgress: number | undefined,
 ): VideoOverlayState {
+  if (uploadProgress !== undefined) {
+    return 'uploading';
+  }
   if (downloadProgress !== undefined) {
     return 'downloading';
   }
@@ -109,13 +117,14 @@ function resolveVideoOverlayState(
   return 'needDownload';
 }
 
-/** 默认消息体内容渲染（覆盖 7 种一期消息类型，富媒体对齐微信风格） */
+/** 默认消息体内容渲染（覆盖 7 种一期消息类型，富媒体对齐微信风格并支持上传/下载双进度） */
 function renderDefaultMessageBody(
   msg: Message,
   isSelf: boolean,
   opts: {
     isPlayingVoice: boolean;
     isDownloaded: boolean;
+    uploadProgress?: number;
     downloadProgress?: number;
   },
 ): React.ReactElement {
@@ -123,7 +132,14 @@ function renderDefaultMessageBody(
   const subStyle = isSelf ? styles.bubbleSubSelf : styles.bubbleSubPeer;
   switch (msg.type) {
     case MessageType.Image:
-      return <ImageMessageBubble messageId={msg.messageId} attachment={msg.attachment} />;
+      return (
+        <ImageMessageBubble
+          messageId={msg.messageId}
+          attachment={msg.attachment}
+          uploadProgress={opts.uploadProgress}
+          downloadProgress={opts.downloadProgress}
+        />
+      );
     case MessageType.Voice:
       return (
         <VoiceMessageBubble
@@ -131,6 +147,8 @@ function renderDefaultMessageBody(
           attachment={msg.attachment}
           isSelf={isSelf}
           isPlaying={opts.isPlayingVoice}
+          uploadProgress={opts.uploadProgress}
+          downloadProgress={opts.downloadProgress}
         />
       );
     case MessageType.Video:
@@ -142,8 +160,10 @@ function renderDefaultMessageBody(
             msg,
             isSelf,
             opts.isDownloaded,
+            opts.uploadProgress,
             opts.downloadProgress,
           )}
+          uploadProgress={opts.uploadProgress}
           downloadProgress={opts.downloadProgress}
         />
       );
@@ -154,6 +174,7 @@ function renderDefaultMessageBody(
           attachment={msg.attachment}
           isSelf={isSelf}
           isDownloaded={opts.isDownloaded || Boolean(msg.attachment?.localPath)}
+          uploadProgress={opts.uploadProgress}
           downloadProgress={opts.downloadProgress}
         />
       );
@@ -207,6 +228,8 @@ export default function ChatPage({
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
   // 当前正在播放的语音消息 ID
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  // 附件上传进度表（messageId 或 localId -> 0~100）
+  const [uploadProgressMap, setUploadProgressMap] = useState<Record<string, number>>({});
   // 附件下载进度表（messageId -> 0~100）
   const [downloadProgressMap, setDownloadProgressMap] = useState<Record<string, number>>({});
   // 已完成本地下载的附件消息 ID 集合
@@ -214,16 +237,43 @@ export default function ChatPage({
   // 语音自动停止播放定时器引用
   const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 订阅附件下载进度事件，并确保卸载时清理语音播放定时器
+  // 订阅附件上传与下载进度事件，并确保卸载时清理语音播放定时器
   useEffect(() => {
-    const unsubProgress = kit.onKitEvent(ATTACHMENT_DOWNLOAD_PROGRESS_EVENT, (payload) => {
+    const unsubUpload = kit.onKitEvent(ATTACHMENT_UPLOAD_PROGRESS_EVENT, (payload) => {
+      const p = payload as { messageId?: string; localId?: string; progress?: number | null };
+      const keys = [p.messageId, p.localId].filter((k): k is string => Boolean(k));
+      if (keys.length === 0) return;
+      if (p.progress === null || p.progress === undefined) {
+        // 上传结束或失败时清理对应进度条目
+        setUploadProgressMap((prev) => {
+          const next = { ...prev };
+          for (const k of keys) {
+            delete next[k];
+          }
+          return next;
+        });
+        return;
+      }
+      if (typeof p.progress !== 'number') return;
+      const pct = Math.max(0, Math.min(100, Math.round(p.progress)));
+      setUploadProgressMap((prev) => {
+        const next = { ...prev };
+        for (const k of keys) {
+          next[k] = pct;
+        }
+        return next;
+      });
+    });
+
+    const unsubDownload = kit.onKitEvent(ATTACHMENT_DOWNLOAD_PROGRESS_EVENT, (payload) => {
       const p = payload as { messageId?: string; progress?: number };
       if (!p.messageId || typeof p.progress !== 'number') return;
       const pct = Math.max(0, Math.min(100, Math.round(p.progress)));
       setDownloadProgressMap((prev) => ({ ...prev, [p.messageId!]: pct }));
     });
     return () => {
-      unsubProgress();
+      unsubUpload();
+      unsubDownload();
       if (voiceTimerRef.current) {
         clearTimeout(voiceTimerRef.current);
         voiceTimerRef.current = null;
@@ -466,10 +516,16 @@ export default function ChatPage({
             const prevMsg = index > 0 ? messages[index - 1] : undefined;
             const showTimeDivider = shouldShowTimestampDivider(item.timestamp, prevMsg?.timestamp);
             const customRenderer = kit.getMessageRenderer(item.type);
+            // 仅发送中状态展示上传进度，支持按 messageId 或 localId 匹配
+            const itemUploadProgress =
+              isSelf && item.status === MessageStatus.Sending
+                ? (uploadProgressMap[item.messageId] ?? uploadProgressMap[item.localId])
+                : undefined;
             const defaultBubble = () =>
               renderDefaultMessageBody(item, isSelf, {
                 isPlayingVoice: playingVoiceId === item.messageId,
                 isDownloaded: Boolean(downloadedIds[item.messageId]),
+                uploadProgress: itemUploadProgress,
                 downloadProgress: downloadProgressMap[item.messageId],
               });
             const customEl = customRenderer?.({ engine: kit }, item, defaultBubble);
@@ -625,8 +681,8 @@ export default function ChatPage({
       {/* 输入框上方插槽 */}
       {kit.renderSlot(SlotIds.composerTop, { conversationId, type: conversationType })}
 
-      {/* 底部输入栏：语音切换 / 输入框（或按住说话）/ 表情 / 动态「+ 或 发送」 */}
-      <View style={styles.composer}>
+      {/* 底部输入栏：语音切换 / 多行输入框（或按住说话）/ 表情 / 动态「+ 或 发送」 */}
+      <View style={styles.composer} testID="chat-composer">
         <TouchableOpacity
           style={styles.iconBtn}
           testID="composer-voice-btn"
@@ -654,6 +710,8 @@ export default function ChatPage({
           <TextInput
             style={styles.input}
             testID="chat-input"
+            multiline
+            textAlignVertical="center"
             value={draft}
             onChangeText={setDraft}
             onFocus={() => {
@@ -825,7 +883,8 @@ const styles = StyleSheet.create({
   dangerText: { color: EM_COLORS.danger },
   composer: {
     flexDirection: 'row',
-    alignItems: 'center',
+    // 多行输入框增高时所有底部按钮锚定底部对齐
+    alignItems: 'flex-end',
     paddingHorizontal: 10,
     paddingVertical: 8,
     backgroundColor: EM_COLORS.surface,
@@ -833,15 +892,23 @@ const styles = StyleSheet.create({
     borderTopColor: EM_COLORS.line,
     gap: 8,
   },
+  // 统一语音、表情、加号按钮尺寸（36×36）与底部对齐基线
   iconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    marginBottom: 1,
     backgroundColor: EM_COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconBtnText: { fontSize: 17, color: EM_COLORS.ink },
+  // 统一语音与表情图标视觉字号（20pt）
+  iconBtnText: {
+    fontSize: 20,
+    lineHeight: 22,
+    textAlign: 'center',
+    color: EM_COLORS.ink,
+  },
   holdToTalkBtn: {
     flex: 1,
     height: 38,
@@ -866,20 +933,31 @@ const styles = StyleSheet.create({
     backgroundColor: EM_COLORS.bg,
     borderRadius: 10,
     fontSize: 14,
+    lineHeight: 20,
     color: EM_COLORS.ink,
   },
+  // 加号按钮与语音/表情按钮尺寸完全一致（36×36）
   plusBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    marginBottom: 1,
     backgroundColor: EM_COLORS.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plusText: { fontSize: 21, color: EM_COLORS.brand, fontWeight: '600', lineHeight: 23 },
+  // 加号图标视觉字号与语音/表情按钮完全一致（20pt）
+  plusText: {
+    fontSize: 20,
+    lineHeight: 22,
+    textAlign: 'center',
+    color: EM_COLORS.brand,
+    fontWeight: '600',
+  },
   sendBtn: {
     paddingHorizontal: 14,
     height: 36,
+    marginBottom: 1,
     borderRadius: 10,
     backgroundColor: EM_COLORS.brand,
     alignItems: 'center',

@@ -2,6 +2,17 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.2.3] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.2.3`
+- **修改内容**：
+  1. **统一底部输入栏图标尺寸与多行底对齐（`ChatPage.tsx`）**：统一语音、表情、加号三个按钮容器为 `36×36`（图标视觉字号统一为 `20pt`），输入栏容器切换为 `alignItems: 'flex-end'`，为 `TextInput` 启用 `multiline`，多行输入增高时底部所有操作按钮稳稳底对齐。
+  2. **文件卡片区分收发方文案（`RichMessageBubbles.tsx`）**：发送方显示「`上传中 xx%` / `已上传`」，接收方显示「`点击下载` / `下载中 xx%` / `已下载`」，上传与下载过程均展示翡翠绿进度条。
+  3. **全附件消息上传与下载双进度（`SdkAdapter.ts`、`ChatPage.tsx`、`RichMessageBubbles.tsx`）**：在 `Ops.messageSend` 与 `Ops.messageResend` 回调中透传 `onProgress` 实时派发 `attachment.upload.progress` 事件并在结束/失败时清理；`ChatPage` 订阅 `attachment.upload.progress` 与 `attachment.download.progress`，对图片（半透明进度蒙层）、视频（圆形进度百分比）、文件（状态文案+进度条）、语音（弹性宽度进度文案）统一渲染上传与下载双进度。
+  4. **测试与验证（`__tests__/richBubbles.test.tsx`）**：新增输入栏多行底对齐、文件卡片收发方文案区分及 4 类附件双进度单元测试，完成 `easemob-uikit-rn5.x` 与 `rn-demo` 全量 `tsc --noEmit` 与 Jest 回归验证。
+
 ## [0.2.2] - 2026-12-20
 
 - **修改人**：dujiepeng

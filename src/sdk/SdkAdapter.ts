@@ -182,6 +182,16 @@ function normalizeExt(attrs?: Record<string, unknown>): Record<string, string> {
   return out;
 }
 
+/** 判断消息类型是否属于带附件上传的消息（图片、视频、文件、语音） */
+function isAttachmentMessageType(type: MessageType): boolean {
+  return (
+    type === MessageType.Image ||
+    type === MessageType.Video ||
+    type === MessageType.File ||
+    type === MessageType.Voice
+  );
+}
+
 /** 将 SDK ChatMessage 转换为定稿 Message 模型 */
 export function sdkMsgToKit(sdkMsg: ChatMessage): Message {
   const convType = sdkConvTypeToKit(
@@ -560,10 +570,36 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
     };
     const convKey = dataLayer.convKey(processed.conversationType, processed.conversationId);
     dataLayer.upsertMessage(localKitMsg);
+    // 附件类消息（图片/视频/文件/语音）在发送前先派发 0% 初始上传进度
+    const hasAttachment = isAttachmentMessageType(processed.type);
+    if (hasAttachment) {
+      engine.emitKitEvent('attachment.upload.progress', {
+        messageId: sdkMsg.msgId,
+        localId: sdkMsg.localMsgId,
+        progress: 0,
+      });
+    }
 
     return new Promise<MessageSendOutput>((resolve, reject) => {
       sdkClient.chatManager.sendMessage(sdkMsg, {
+        onProgress: (localMsgId: string, progress: number) => {
+          if (!hasAttachment) return;
+          // 实时透传附件上传进度百分比到 UI 层
+          engine.emitKitEvent('attachment.upload.progress', {
+            messageId: sdkMsg.msgId,
+            localId: localMsgId || sdkMsg.localMsgId,
+            progress,
+          });
+        },
         onSuccess: (serverSdkMsg: ChatMessage) => {
+          if (hasAttachment) {
+            // 上传成功后清理进度记录
+            engine.emitKitEvent('attachment.upload.progress', {
+              messageId: serverSdkMsg.msgId,
+              localId: sdkMsg.localMsgId,
+              progress: null,
+            });
+          }
           const serverKitMsg = sdkMsgToKit(serverSdkMsg);
           if (processed.ext && Object.keys(processed.ext).length > 0) {
             serverKitMsg.ext = { ...serverKitMsg.ext, ...processed.ext };
@@ -588,6 +624,14 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
           resolve({ message: serverKitMsg });
         },
         onError: (_localId: string, error: { description?: string }) => {
+          if (hasAttachment) {
+            // 上传失败后清理进度记录，避免气泡停留在进度态
+            engine.emitKitEvent('attachment.upload.progress', {
+              messageId: sdkMsg.msgId,
+              localId: sdkMsg.localMsgId,
+              progress: null,
+            });
+          }
           const failedMsg: Message = { ...localKitMsg, status: MessageStatus.Failed };
           dataLayer.upsertMessage(failedMsg);
           reject(new Error(error?.description ?? 'send failed'));
@@ -606,15 +650,46 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
       const existing = sdkMsgToKit(sdkMsg);
       const convKey = dataLayer.convKey(existing.conversationType, existing.conversationId);
       dataLayer.upsertMessage({ ...existing, status: MessageStatus.Sending });
+      // 重发附件消息时同样派发初始上传进度
+      const hasAttachment = isAttachmentMessageType(existing.type);
+      if (hasAttachment) {
+        engine.emitKitEvent('attachment.upload.progress', {
+          messageId: sdkMsg.msgId,
+          localId: sdkMsg.localMsgId,
+          progress: 0,
+        });
+      }
 
       return new Promise<MessageResendOutput>((resolve, reject) => {
         sdkClient.chatManager.resendMessage(sdkMsg, {
+          onProgress: (localMsgId: string, progress: number) => {
+            if (!hasAttachment) return;
+            engine.emitKitEvent('attachment.upload.progress', {
+              messageId: sdkMsg.msgId,
+              localId: localMsgId || sdkMsg.localMsgId,
+              progress,
+            });
+          },
           onSuccess: (serverSdkMsg: ChatMessage) => {
+            if (hasAttachment) {
+              engine.emitKitEvent('attachment.upload.progress', {
+                messageId: serverSdkMsg.msgId,
+                localId: sdkMsg.localMsgId,
+                progress: null,
+              });
+            }
             const serverKitMsg = sdkMsgToKit(serverSdkMsg);
             dataLayer.confirmMessage(sdkMsg.localMsgId, convKey, serverKitMsg);
             resolve({ message: serverKitMsg });
           },
           onError: (_localId: string, error: { description?: string }) => {
+            if (hasAttachment) {
+              engine.emitKitEvent('attachment.upload.progress', {
+                messageId: sdkMsg.msgId,
+                localId: sdkMsg.localMsgId,
+                progress: null,
+              });
+            }
             dataLayer.upsertMessage({ ...existing, status: MessageStatus.Failed });
             reject(new Error(error?.description ?? 'resend failed'));
           },

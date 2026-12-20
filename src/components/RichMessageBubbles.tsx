@@ -1,12 +1,12 @@
 /**
  * src/components/RichMessageBubbles.tsx
  *
- * 环信 UIKit 5.x React Native 富媒体消息气泡组件集合（对齐 iOS v0.2.2 微信风格标准）：
+ * 环信 UIKit 5.x React Native 富媒体消息气泡组件集合（对齐 iOS v0.2.3 微信风格标准）：
  * 1. formatChatTimestamp：居中时间分组条格式化（HH:mm / 昨天 HH:mm / 星期X HH:mm / M月d日 HH:mm）
- * 2. VideoMessageBubble：微信风视频三态气泡（封面 + 右下角 M:SS 时长 + 播放/下载/进度百分比三态）
- * 3. FileMessageBubble：微信风文件卡片（纯白圆角卡片 + 2 行文件名 + 大小/下载状态/进度条 + 按后缀着色文档图标）
- * 4. ImageMessageBubble：纯净圆角图片气泡（去除多余外框，干净圆角图片展示）
- * 5. VoiceMessageBubble：微信风语音条（弹性宽度 + 三道声波 1→2→3 逐级律动动画 + 秒数）
+ * 2. VideoMessageBubble：微信风视频气泡（封面 + 右下角 M:SS 时长 + 播放/下载/上传下载进度百分比）
+ * 3. FileMessageBubble：微信风文件卡片（纯白圆角卡片 + 2 行文件名 + 收发方区分文案与上传/下载进度条 + 按后缀着色文档图标）
+ * 4. ImageMessageBubble：纯净圆角图片气泡（无外框，支持上传/下载进度半透明蒙层）
+ * 5. VoiceMessageBubble：微信风语音条（弹性宽度 + 三道声波 1→2→3 逐级律动动画 + 秒数及上传/下载进度）
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -75,8 +75,8 @@ export function formatChatTimestamp(timestampMs: number, now: Date = new Date())
 // 2. 微信风视频三态气泡
 // ---------------------------------------------------------------------------
 
-/** 视频气泡中央浮层三态 */
-export type VideoOverlayState = 'readyToPlay' | 'needDownload' | 'downloading';
+/** 视频气泡中央浮层状态（可播放 / 待下载 / 上传中 / 下载中） */
+export type VideoOverlayState = 'readyToPlay' | 'needDownload' | 'uploading' | 'downloading';
 
 export interface VideoMessageBubbleProps {
   /** 消息 ID（用于 testID 标识） */
@@ -85,6 +85,8 @@ export interface VideoMessageBubbleProps {
   attachment?: Attachment;
   /** 当前覆盖层状态 */
   overlayState: VideoOverlayState;
+  /** 上传进度百分比（0~100，仅 uploading 状态有效） */
+  uploadProgress?: number;
   /** 下载进度百分比（0~100，仅 downloading 状态有效） */
   downloadProgress?: number;
 }
@@ -116,16 +118,20 @@ function normalizeImageUri(uri?: string): string | undefined {
   return uri;
 }
 
-/** 微信风格视频消息气泡：圆角封面卡片 + 右下角 M:SS 时长 + 中央三态圆形边框按钮 */
+/** 微信风格视频消息气泡：圆角封面卡片 + 右下角 M:SS 时长 + 中央圆形边框按钮（支持上传/下载双进度） */
 export function VideoMessageBubble({
   messageId,
   attachment,
   overlayState,
+  uploadProgress,
   downloadProgress = 0,
 }: VideoMessageBubbleProps): React.ReactElement {
   const durationText = formatVideoDuration(attachment?.durationMs);
   const coverUri = normalizeImageUri(attachment?.thumbnailUrl);
-  const clampedPct = Math.max(0, Math.min(100, Math.round(downloadProgress)));
+  // 判定当前是否处于上传或下载进度态，并取对应进度百分比
+  const isTransferring = overlayState === 'uploading' || overlayState === 'downloading';
+  const rawPct = overlayState === 'uploading' ? (uploadProgress ?? 0) : downloadProgress;
+  const clampedPct = Math.max(0, Math.min(100, Math.round(rawPct)));
 
   return (
     <View style={styles.videoCard} testID={`msg-video-${messageId}`}>
@@ -148,15 +154,15 @@ export function VideoMessageBubble({
         </Text>
       </View>
 
-      {/* 中央三态圆形边框按钮：播放三角 / 下载箭头 / 下载百分比 */}
+      {/* 中央圆形边框按钮：播放三角 / 下载箭头 / 上传或下载百分比 */}
       <View style={styles.videoCenterWrap} pointerEvents="none">
         <View
           style={[
             styles.videoCenterCircle,
-            overlayState === 'downloading' && styles.videoCenterCircleDownloading,
+            isTransferring && styles.videoCenterCircleDownloading,
           ]}
         >
-          {overlayState === 'downloading' ? (
+          {isTransferring ? (
             <Text style={styles.videoProgressText} testID={`video-state-progress-${messageId}`}>
               {clampedPct}%
             </Text>
@@ -186,9 +192,11 @@ export interface FileMessageBubbleProps {
   attachment?: Attachment;
   /** 是否己方发送 */
   isSelf: boolean;
-  /** 是否已在本地可用（发送方或接收方下载完成） */
+  /** 是否已在本地可用（接收方下载完成） */
   isDownloaded: boolean;
-  /** 下载进度百分比（undefined 表示未在下载中） */
+  /** 上传进度百分比（undefined 表示未在上传中，仅发送方有效） */
+  uploadProgress?: number;
+  /** 下载进度百分比（undefined 表示未在下载中，仅接收方有效） */
   downloadProgress?: number;
 }
 
@@ -235,26 +243,36 @@ export function resolveFileBadgeMeta(fileName: string): { color: string; label: 
   }
 }
 
-/** 微信风格文件附件卡片：纯白圆角卡片，左侧文件名/大小/下载进度，右侧按后缀着色图标 */
+/** 微信风格文件附件卡片：纯白圆角卡片，区分收发方文案与上传/下载进度条，右侧按后缀着色图标 */
 export function FileMessageBubble({
   messageId,
   attachment,
   isSelf,
   isDownloaded,
+  uploadProgress,
   downloadProgress,
 }: FileMessageBubbleProps): React.ReactElement {
   const fileName = attachment?.fileName || '未知文件';
   const sizeText = formatFileSize(attachment?.sizeBytes);
   const badge = useMemo(() => resolveFileBadgeMeta(fileName), [fileName]);
-  const isDownloading = downloadProgress !== undefined;
-  const clampedPct = Math.max(0, Math.min(100, Math.round(downloadProgress ?? 0)));
+  // 发送方追踪上传进度，接收方追踪下载进度
+  const activeProgress = isSelf ? uploadProgress : downloadProgress;
+  const isTransferring = activeProgress !== undefined;
+  const clampedPct = Math.max(0, Math.min(100, Math.round(activeProgress ?? 0)));
 
-  // 生成底部状态说明文案
-  const metaText = isDownloading
-    ? `${sizeText} · 下载中 ${clampedPct}%`
-    : isSelf || isDownloaded
-      ? `${sizeText} · 已下载`
-      : `${sizeText} · 点击下载`;
+  // 按收发方生成底部状态说明文案（对齐 iOS v0.2.3 标准）
+  let metaText: string;
+  if (isSelf) {
+    // 发送方：上传中 xx% / 已上传
+    metaText = isTransferring ? `${sizeText} · 上传中 ${clampedPct}%` : `${sizeText} · 已上传`;
+  } else {
+    // 接收方：下载中 xx% / 已下载 / 点击下载
+    metaText = isTransferring
+      ? `${sizeText} · 下载中 ${clampedPct}%`
+      : isDownloaded
+        ? `${sizeText} · 已下载`
+        : `${sizeText} · 点击下载`;
+  }
 
   return (
     <View style={styles.fileCard} testID={`msg-file-${messageId}`}>
@@ -270,7 +288,7 @@ export function FileMessageBubble({
         <Text style={styles.fileMeta} testID={`file-meta-${messageId}`}>
           {metaText}
         </Text>
-        {isDownloading && (
+        {isTransferring && (
           <View style={styles.fileProgressTrack} testID={`file-progress-bar-${messageId}`}>
             <View style={[styles.fileProgressFill, { width: `${clampedPct}%` }]} />
           </View>
@@ -298,6 +316,10 @@ export interface ImageMessageBubbleProps {
   messageId: string;
   /** 图片附件信息 */
   attachment?: Attachment;
+  /** 上传进度百分比（0~100，undefined 表示未在上传） */
+  uploadProgress?: number;
+  /** 下载进度百分比（0~100，undefined 表示未在下载） */
+  downloadProgress?: number;
 }
 
 /** 计算图片气泡展示宽高，限制在合理视觉区间内 */
@@ -321,10 +343,12 @@ function computeImageSize(width?: number, height?: number): { width: number; hei
   };
 }
 
-/** 纯净圆角图片气泡：去除多余气泡外框与内边距，干净圆角图片展示 */
+/** 纯净圆角图片气泡：去除多余气泡外框与内边距，上传或下载中展示半透明进度蒙层 */
 export function ImageMessageBubble({
   messageId,
   attachment,
+  uploadProgress,
+  downloadProgress,
 }: ImageMessageBubbleProps): React.ReactElement {
   const uri = normalizeImageUri(
     attachment?.thumbnailUrl || attachment?.remoteUrl || attachment?.localPath,
@@ -333,6 +357,13 @@ export function ImageMessageBubble({
     () => computeImageSize(attachment?.width, attachment?.height),
     [attachment?.width, attachment?.height],
   );
+  // 构造上传或下载进度蒙层文案（上传优先于下载）
+  const progressText =
+    uploadProgress !== undefined
+      ? `上传 ${Math.max(0, Math.min(100, Math.round(uploadProgress)))}%`
+      : downloadProgress !== undefined
+        ? `下载 ${Math.max(0, Math.min(100, Math.round(downloadProgress)))}%`
+        : undefined;
 
   return (
     <View style={[styles.imageCard, size]} testID={`msg-image-${messageId}`}>
@@ -346,6 +377,14 @@ export function ImageMessageBubble({
       ) : (
         <View style={styles.imagePlaceholder}>
           <Text style={styles.imagePlaceholderText}>图片</Text>
+        </View>
+      )}
+      {/* 上传或下载实时进度半透明遮罩 */}
+      {progressText !== undefined && (
+        <View style={styles.imageProgressOverlay} pointerEvents="none">
+          <Text style={styles.imageProgressText} testID={`image-progress-${messageId}`}>
+            {progressText}
+          </Text>
         </View>
       )}
     </View>
@@ -365,6 +404,10 @@ export interface VoiceMessageBubbleProps {
   isSelf: boolean;
   /** 当前是否处于播放中 */
   isPlaying: boolean;
+  /** 上传进度百分比（0~100，undefined 表示未在上传） */
+  uploadProgress?: number;
+  /** 下载进度百分比（0~100，undefined 表示未在下载） */
+  downloadProgress?: number;
 }
 
 /** 三道声波指示器：静止显示全部 3 道，播放时按 320ms 间隔执行 1→2→3 逐级律动 */
@@ -424,17 +467,29 @@ function VoiceWaveIndicator({
   );
 }
 
-/** 微信风格语音条：宽度随秒数弹性伸展，点击播放展示三道声波逐级律动 */
+/** 微信风格语音条：宽度随秒数弹性伸展，点击播放展示三道声波逐级律动，支持上传/下载双进度 */
 export function VoiceMessageBubble({
   messageId,
   attachment,
   isSelf,
   isPlaying,
+  uploadProgress,
+  downloadProgress,
 }: VoiceMessageBubbleProps): React.ReactElement {
   const seconds = Math.max(1, Math.round((attachment?.durationMs ?? 1000) / 1000));
-  // 按秒数弹性计算语音条宽度（84 ~ 210pt）
-  const dynamicWidth = Math.min(210, Math.max(84, 72 + seconds * 6));
+  const isBusy = uploadProgress !== undefined || downloadProgress !== undefined;
+  // 按秒数弹性计算语音条宽度（84 ~ 210pt），传输进度态至少 124pt 保证文案完整展示
+  const dynamicWidth = isBusy
+    ? Math.max(124, Math.min(210, 72 + seconds * 6))
+    : Math.min(210, Math.max(84, 72 + seconds * 6));
   const textStyle = isSelf ? styles.voiceDurationSelf : styles.voiceDurationPeer;
+  // 上传中 / 下载中显示实时进度百分比，空闲显示秒数
+  const labelText =
+    uploadProgress !== undefined
+      ? `上传中 ${Math.max(0, Math.min(100, Math.round(uploadProgress)))}%`
+      : downloadProgress !== undefined
+        ? `下载中 ${Math.max(0, Math.min(100, Math.round(downloadProgress)))}%`
+        : `${seconds}"`;
 
   return (
     <View
@@ -448,7 +503,7 @@ export function VoiceMessageBubble({
       {isSelf ? (
         <>
           <Text style={textStyle} testID={`voice-duration-${messageId}`}>
-            {seconds}"
+            {labelText}
           </Text>
           <VoiceWaveIndicator messageId={messageId} isSelf={isSelf} isPlaying={isPlaying} />
         </>
@@ -456,7 +511,7 @@ export function VoiceMessageBubble({
         <>
           <VoiceWaveIndicator messageId={messageId} isSelf={isSelf} isPlaying={isPlaying} />
           <Text style={textStyle} testID={`voice-duration-${messageId}`}>
-            {seconds}"
+            {labelText}
           </Text>
         </>
       )}
@@ -608,6 +663,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: '#EDF3F1',
+    position: 'relative',
   },
   imageFull: {
     width: '100%',
@@ -622,6 +678,18 @@ const styles = StyleSheet.create({
   imagePlaceholderText: {
     fontSize: 13,
     color: EM_COLORS.muted,
+  },
+  imageProgressOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  imageProgressText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
 
   // --- 微信风语音条 ---

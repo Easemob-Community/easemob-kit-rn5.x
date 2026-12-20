@@ -110,7 +110,11 @@ export {
   formatMessagePreview,
 } from './pages/ConversationListPage';
 export type { ConversationListPageProps } from './pages/ConversationListPage';
-export { default as ChatPage } from './pages/ChatPage';
+export {
+  default as ChatPage,
+  ATTACHMENT_DOWNLOAD_PROGRESS_EVENT,
+  ATTACHMENT_UPLOAD_PROGRESS_EVENT,
+} from './pages/ChatPage';
 export type { ChatPageProps } from './pages/ChatPage';
 export { default as ContactListPage } from './pages/ContactListPage';
 export type { ContactListPageProps } from './pages/ContactListPage';
