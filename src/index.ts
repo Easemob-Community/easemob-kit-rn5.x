@@ -76,6 +76,25 @@ export { default as EmSearchBar } from './components/EmSearchBar';
 export type { EmSearchBarProps } from './components/EmSearchBar';
 export { default as ComposerPlusPanel } from './components/ComposerPlusPanel';
 export type { ComposerPlusPanelProps } from './components/ComposerPlusPanel';
+export {
+  MESSAGE_TIME_GROUP_INTERVAL_MS,
+  shouldShowTimestampDivider,
+  formatChatTimestamp,
+  formatVideoDuration,
+  formatFileSize,
+  resolveFileBadgeMeta,
+  VideoMessageBubble,
+  FileMessageBubble,
+  ImageMessageBubble,
+  VoiceMessageBubble,
+} from './components/RichMessageBubbles';
+export type {
+  VideoOverlayState,
+  VideoMessageBubbleProps,
+  FileMessageBubbleProps,
+  ImageMessageBubbleProps,
+  VoiceMessageBubbleProps,
+} from './components/RichMessageBubbles';
 export { EM_COLORS, pickAvatarColor } from './theme';
 export {
   KitUserProfileScreen,

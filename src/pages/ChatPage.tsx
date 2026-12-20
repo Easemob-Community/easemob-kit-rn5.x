@@ -1,17 +1,20 @@
 /**
  * src/pages/ChatPage.tsx
  *
- * 聊天页（v0.2.0 翡翠绿设计稿对齐版，支持单聊与群聊）：
+ * 聊天页（v0.2.2 微信风富媒体气泡与居中时间分组对齐版，支持单聊与群聊）：
  * - KeyboardAvoidingView 键盘避让 + 点击空白区域与拖拽列表收起键盘及底部面板
+ * - 居中时间分组条：相邻消息间隔 > 5 分钟显示（HH:mm / 昨天 HH:mm / 星期X HH:mm / M月d日 HH:mm），移除气泡下重复时间戳
  * - 左右圆角彩色头像 + 己方翡翠绿（#0E8A78）微直角气泡 + 对方纯白（#FFFFFF）细边框微直角气泡
- * - 支持全部 7 种一期消息类型默认渲染，并优先调用全局注册的消息渲染器
+ * - 微信风富媒体气泡：视频三态气泡（封面/时长/播放-下载-进度）、文件纯白卡片（按后缀着色图标与进度条）、
+ *   纯净圆角图片（无多余外框）、语音弹性宽度条（三道声波 1→2→3 逐级律动动画）
+ * - 优先调用全局注册的消息渲染器（如宿主自定义位置地图卡片），并自动去除多余外框
  * - 长按消息弹出操作栏（复制 / 撤回 / 删除 / 转发占位 / 翻译占位 / 取消）
  * - 底部输入栏：语音切换按钮（按住说话）+ 输入框 + 表情面板按钮 + 动态「+ / 发送」按钮 + 4×2 加号面板
  * - 开放全部一期聊天页插槽：chat.banner、message.bubbleTop、message.bubbleBottom、
  *   message.status、composer.top、composer.bottom
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Keyboard,
@@ -26,6 +29,15 @@ import {
 } from 'react-native';
 import ComposerPlusPanel from '../components/ComposerPlusPanel';
 import EmAvatar from '../components/EmAvatar';
+import {
+  FileMessageBubble,
+  formatChatTimestamp,
+  ImageMessageBubble,
+  shouldShowTimestampDivider,
+  VideoMessageBubble,
+  VideoOverlayState,
+  VoiceMessageBubble,
+} from '../components/RichMessageBubbles';
 import { KitEngine } from '../core/engine';
 import {
   ConversationType,
@@ -68,41 +80,82 @@ export interface ChatPageProps {
   onBack?: () => void;
 }
 
-/** 默认消息体内容渲染（覆盖 7 种一期消息类型） */
-function renderDefaultMessageBody(msg: Message, isSelf: boolean): React.ReactElement {
+/** 附件下载进度事件名（由 SdkAdapter.messageDownloadAttachment 派发） */
+export const ATTACHMENT_DOWNLOAD_PROGRESS_EVENT = 'attachment.download.progress';
+
+/** 判断消息是否应去除外层气泡装饰（图片/视频/文件以及自定义卡片渲染器自带圆角） */
+function isFramelessBubble(msg: Message, hasCustomRenderer: boolean): boolean {
+  if (hasCustomRenderer) return true;
+  return (
+    msg.type === MessageType.Image ||
+    msg.type === MessageType.Video ||
+    msg.type === MessageType.File
+  );
+}
+
+/** 计算视频气泡的当前三态（播放 / 待下载 / 下载中） */
+function resolveVideoOverlayState(
+  msg: Message,
+  isSelf: boolean,
+  isDownloaded: boolean,
+  downloadProgress: number | undefined,
+): VideoOverlayState {
+  if (downloadProgress !== undefined) {
+    return 'downloading';
+  }
+  if (isSelf || isDownloaded || Boolean(msg.attachment?.localPath)) {
+    return 'readyToPlay';
+  }
+  return 'needDownload';
+}
+
+/** 默认消息体内容渲染（覆盖 7 种一期消息类型，富媒体对齐微信风格） */
+function renderDefaultMessageBody(
+  msg: Message,
+  isSelf: boolean,
+  opts: {
+    isPlayingVoice: boolean;
+    isDownloaded: boolean;
+    downloadProgress?: number;
+  },
+): React.ReactElement {
   const textStyle = isSelf ? styles.bubbleTextSelf : styles.bubbleTextPeer;
   const subStyle = isSelf ? styles.bubbleSubSelf : styles.bubbleSubPeer;
   switch (msg.type) {
     case MessageType.Image:
-      return (
-        <View testID={`msg-image-${msg.messageId}`}>
-          <Text style={textStyle}>
-            🖼 [图片] {msg.attachment?.fileName || msg.attachment?.localPath || msg.attachment?.remoteUrl || ''}
-          </Text>
-        </View>
-      );
+      return <ImageMessageBubble messageId={msg.messageId} attachment={msg.attachment} />;
     case MessageType.Voice:
       return (
-        <View style={styles.inlineBody} testID={`msg-voice-${msg.messageId}`}>
-          <Text style={textStyle}>
-            🎙 [语音] {Math.max(1, Math.round((msg.attachment?.durationMs ?? 1000) / 1000))}″
-          </Text>
-        </View>
+        <VoiceMessageBubble
+          messageId={msg.messageId}
+          attachment={msg.attachment}
+          isSelf={isSelf}
+          isPlaying={opts.isPlayingVoice}
+        />
       );
     case MessageType.Video:
       return (
-        <Text style={textStyle} testID={`msg-video-${msg.messageId}`}>
-          🎬 [视频] {msg.attachment?.fileName || ''}
-        </Text>
+        <VideoMessageBubble
+          messageId={msg.messageId}
+          attachment={msg.attachment}
+          overlayState={resolveVideoOverlayState(
+            msg,
+            isSelf,
+            opts.isDownloaded,
+            opts.downloadProgress,
+          )}
+          downloadProgress={opts.downloadProgress}
+        />
       );
     case MessageType.File:
       return (
-        <View testID={`msg-file-${msg.messageId}`}>
-          <Text style={textStyle}>📎 {msg.attachment?.fileName || '未命名文件'}</Text>
-          {msg.attachment?.sizeBytes ? (
-            <Text style={subStyle}>{Math.max(1, Math.round(msg.attachment.sizeBytes / 1024))} KB</Text>
-          ) : null}
-        </View>
+        <FileMessageBubble
+          messageId={msg.messageId}
+          attachment={msg.attachment}
+          isSelf={isSelf}
+          isDownloaded={opts.isDownloaded || Boolean(msg.attachment?.localPath)}
+          downloadProgress={opts.downloadProgress}
+        />
       );
     case MessageType.Location:
       return (
@@ -152,6 +205,31 @@ export default function ChatPage({
   const [showEmojiPanel, setShowEmojiPanel] = useState(false);
   const [showPlusPanel, setShowPlusPanel] = useState(false);
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+  // 当前正在播放的语音消息 ID
+  const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  // 附件下载进度表（messageId -> 0~100）
+  const [downloadProgressMap, setDownloadProgressMap] = useState<Record<string, number>>({});
+  // 已完成本地下载的附件消息 ID 集合
+  const [downloadedIds, setDownloadedIds] = useState<Record<string, boolean>>({});
+  // 语音自动停止播放定时器引用
+  const voiceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 订阅附件下载进度事件，并确保卸载时清理语音播放定时器
+  useEffect(() => {
+    const unsubProgress = kit.onKitEvent(ATTACHMENT_DOWNLOAD_PROGRESS_EVENT, (payload) => {
+      const p = payload as { messageId?: string; progress?: number };
+      if (!p.messageId || typeof p.progress !== 'number') return;
+      const pct = Math.max(0, Math.min(100, Math.round(p.progress)));
+      setDownloadProgressMap((prev) => ({ ...prev, [p.messageId!]: pct }));
+    });
+    return () => {
+      unsubProgress();
+      if (voiceTimerRef.current) {
+        clearTimeout(voiceTimerRef.current);
+        voiceTimerRef.current = null;
+      }
+    };
+  }, [kit]);
 
   // 进入聊天页时订阅消息窗口、标记会话已打开、加载历史与清零未读
   useEffect(() => {
@@ -276,6 +354,65 @@ export default function ChatPage({
     }
   };
 
+  /** 点击语音气泡：切换播放 / 停止，并在语音时长结束后自动停止声波动画 */
+  const handleToggleVoicePlay = (msg: Message) => {
+    if (voiceTimerRef.current) {
+      clearTimeout(voiceTimerRef.current);
+      voiceTimerRef.current = null;
+    }
+    if (playingVoiceId === msg.messageId) {
+      setPlayingVoiceId(null);
+      return;
+    }
+    setPlayingVoiceId(msg.messageId);
+    const durationMs = Math.max(1000, msg.attachment?.durationMs ?? 3000);
+    voiceTimerRef.current = setTimeout(() => {
+      setPlayingVoiceId((curr) => (curr === msg.messageId ? null : curr));
+      voiceTimerRef.current = null;
+    }, durationMs);
+  };
+
+  /** 点击未下载的视频或文件消息：触发附件下载并更新三态进度 */
+  const handleDownloadAttachment = async (msg: Message) => {
+    const msgId = msg.messageId;
+    if (downloadProgressMap[msgId] !== undefined) return;
+    setDownloadProgressMap((prev) => ({ ...prev, [msgId]: 0 }));
+    try {
+      if (kit.hasOp(Ops.messageDownloadAttachment.name)) {
+        await kit.run(Ops.messageDownloadAttachment, { messageId: msgId });
+      }
+      setDownloadedIds((prev) => ({ ...prev, [msgId]: true }));
+    } catch (e) {
+      kit.emitKitEvent(EventNames.feedback, {
+        type: 'error',
+        message: e instanceof Error ? e.message : '附件下载失败',
+      });
+    } finally {
+      setDownloadProgressMap((prev) => {
+        const next = { ...prev };
+        delete next[msgId];
+        return next;
+      });
+    }
+  };
+
+  /** 统一处理气泡点击（语音播放、视频/文件下载与预览、位置详情与常规消息意图） */
+  const handleMessagePress = (item: Message, isSelf: boolean) => {
+    dismissOverlays();
+    if (item.type === MessageType.Voice) {
+      handleToggleVoicePlay(item);
+    } else if (item.type === MessageType.Video || item.type === MessageType.File) {
+      const isReady =
+        isSelf || Boolean(downloadedIds[item.messageId]) || Boolean(item.attachment?.localPath);
+      if (!isReady) {
+        void handleDownloadAttachment(item);
+      }
+    } else if (item.type === MessageType.Location && item.location && kit.hasOp(Ops.locationView.name)) {
+      void kit.run(Ops.locationView, { messageId: item.messageId, location: item.location }).catch(() => {});
+    }
+    void kit.intents.emit(Intents.messageTap, { messageId: item.messageId });
+  };
+
   const hasDraft = draft.trim().length > 0;
 
   return (
@@ -324,92 +461,108 @@ export default function ChatPage({
           contentContainerStyle={styles.listContent}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             const isSelf = item.direction === MessageDirection.Send;
+            const prevMsg = index > 0 ? messages[index - 1] : undefined;
+            const showTimeDivider = shouldShowTimestampDivider(item.timestamp, prevMsg?.timestamp);
             const customRenderer = kit.getMessageRenderer(item.type);
-            const defaultBubble = () => renderDefaultMessageBody(item, isSelf);
-            const contentEl =
-              customRenderer?.({ engine: kit }, item, defaultBubble) ?? defaultBubble();
+            const defaultBubble = () =>
+              renderDefaultMessageBody(item, isSelf, {
+                isPlayingVoice: playingVoiceId === item.messageId,
+                isDownloaded: Boolean(downloadedIds[item.messageId]),
+                downloadProgress: downloadProgressMap[item.messageId],
+              });
+            const customEl = customRenderer?.({ engine: kit }, item, defaultBubble);
+            const contentEl = customEl ?? defaultBubble();
+            const frameless = isFramelessBubble(item, Boolean(customEl));
             const senderId = isSelf ? currentUserId : item.from || conversationId;
 
             return (
-              <View style={[styles.msgRow, isSelf && styles.msgRowSelf]}>
-                {/* 左侧对方头像 */}
-                {!isSelf && (
-                  <TouchableOpacity
-                    onPress={() =>
-                      void kit.intents.emit(Intents.messageAvatarTap, {
-                        conversationId,
-                        userId: senderId,
-                      })
-                    }
-                  >
+              <View>
+                {/* 居中时间分组条：仅首条或与上一条间隔 > 5 分钟时显示 */}
+                {showTimeDivider && (
+                  <View style={styles.timeDividerWrap} testID={`msg-time-divider-${item.messageId}`}>
+                    <Text style={styles.timeDividerText}>
+                      {formatChatTimestamp(item.timestamp)}
+                    </Text>
+                  </View>
+                )}
+
+                <View style={[styles.msgRow, isSelf && styles.msgRowSelf]}>
+                  {/* 左侧对方头像 */}
+                  {!isSelf && (
+                    <TouchableOpacity
+                      onPress={() =>
+                        void kit.intents.emit(Intents.messageAvatarTap, {
+                          conversationId,
+                          userId: senderId,
+                        })
+                      }
+                    >
+                      <EmAvatar
+                        seed={senderId}
+                        name={senderId}
+                        size={36}
+                        borderRadius={9}
+                        style={styles.avatarLeft}
+                      />
+                    </TouchableOpacity>
+                  )}
+
+                  <View style={[styles.msgCol, isSelf && styles.msgColSelf]}>
+                    {/* 群聊对方显示发送者 ID */}
+                    {!isSelf && conversationType === ConversationType.Group && (
+                      <Text style={styles.senderName}>{senderId}</Text>
+                    )}
+
+                    {kit.renderSlot(SlotIds.messageBubbleTop, item)}
+
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      style={
+                        frameless
+                          ? styles.bubbleFrameless
+                          : [styles.bubble, isSelf ? styles.bubbleSelf : styles.bubblePeer]
+                      }
+                      testID={`msg-bubble-${item.messageId}`}
+                      onPress={() => handleMessagePress(item, isSelf)}
+                      onLongPress={() => {
+                        Keyboard.dismiss();
+                        setSelectedMessage(item);
+                        void kit.intents.emit(Intents.messageLongPress, { messageId: item.messageId });
+                      }}
+                    >
+                      {contentEl}
+                    </TouchableOpacity>
+
+                    {kit.renderSlot(SlotIds.messageBubbleBottom, item)}
+
+                    {kit.renderSlot(SlotIds.messageStatus, item, () =>
+                      isSelf && item.status !== MessageStatus.Sent ? (
+                        <Text
+                          style={[
+                            styles.statusText,
+                            item.status === MessageStatus.Failed && styles.statusFailed,
+                          ]}
+                        >
+                          {item.status === MessageStatus.Sending ? '发送中' : '发送失败'}
+                        </Text>
+                      ) : null,
+                    )}
+                  </View>
+
+                  {/* 右侧己方头像 */}
+                  {isSelf && (
                     <EmAvatar
                       seed={senderId}
                       name={senderId}
                       size={36}
                       borderRadius={9}
-                      style={styles.avatarLeft}
+                      backgroundColor={EM_COLORS.brand}
+                      style={styles.avatarRight}
                     />
-                  </TouchableOpacity>
-                )}
-
-                <View style={[styles.msgCol, isSelf && styles.msgColSelf]}>
-                  {/* 群聊对方显示发送者 ID */}
-                  {!isSelf && conversationType === ConversationType.Group && (
-                    <Text style={styles.senderName}>{senderId}</Text>
-                  )}
-
-                  {kit.renderSlot(SlotIds.messageBubbleTop, item)}
-
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    style={[styles.bubble, isSelf ? styles.bubbleSelf : styles.bubblePeer]}
-                    testID={`msg-bubble-${item.messageId}`}
-                    onPress={() => {
-                      dismissOverlays();
-                      void kit.intents.emit(Intents.messageTap, { messageId: item.messageId });
-                    }}
-                    onLongPress={() => {
-                      Keyboard.dismiss();
-                      setSelectedMessage(item);
-                      void kit.intents.emit(Intents.messageLongPress, { messageId: item.messageId });
-                    }}
-                  >
-                    {contentEl}
-                  </TouchableOpacity>
-
-                  {kit.renderSlot(SlotIds.messageBubbleBottom, item)}
-
-                  {kit.renderSlot(SlotIds.messageStatus, item, () =>
-                    isSelf ? (
-                      <Text
-                        style={[
-                          styles.statusText,
-                          item.status === MessageStatus.Failed && styles.statusFailed,
-                        ]}
-                      >
-                        {item.status === MessageStatus.Sending
-                          ? '发送中'
-                          : item.status === MessageStatus.Failed
-                            ? '发送失败'
-                            : '已发送'}
-                      </Text>
-                    ) : null,
                   )}
                 </View>
-
-                {/* 右侧己方头像 */}
-                {isSelf && (
-                  <EmAvatar
-                    seed={senderId}
-                    name={senderId}
-                    size={36}
-                    borderRadius={9}
-                    backgroundColor={EM_COLORS.brand}
-                    style={styles.avatarRight}
-                  />
-                )}
               </View>
             );
           }}
@@ -602,6 +755,20 @@ const styles = StyleSheet.create({
   infoText: { fontSize: 14, color: EM_COLORS.brand, fontWeight: '600' },
   listWrapper: { flex: 1 },
   listContent: { paddingHorizontal: 12, paddingVertical: 14 },
+  timeDividerWrap: {
+    alignItems: 'center',
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  timeDividerText: {
+    fontSize: 11.5,
+    color: EM_COLORS.muted,
+    backgroundColor: 'rgba(22,32,30,0.05)',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
   msgRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -615,6 +782,10 @@ const styles = StyleSheet.create({
   msgCol: { maxWidth: '74%', alignItems: 'flex-start' },
   msgColSelf: { alignItems: 'flex-end' },
   senderName: { fontSize: 11, color: EM_COLORS.muted, marginBottom: 3, marginLeft: 2 },
+  bubbleFrameless: {
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
   bubble: {
     paddingHorizontal: 13,
     paddingVertical: 9,

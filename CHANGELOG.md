@@ -2,6 +2,20 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.2.2] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.2.2`
+- **修改内容**：
+  1. **居中时间分组条（`ChatPage.tsx` & `RichMessageBubbles.tsx`）**：移除气泡下的冗余已发送提示/重复时间戳，改为相邻消息间隔超过 5 分钟显示居中时间标签（`HH:mm` / `昨天 HH:mm` / `星期X HH:mm` / `M月d日 HH:mm`）。
+  2. **微信风视频三态气泡（`VideoMessageBubble`）**：圆角封面卡片 + 底部暗色遮罩与右下角 `M:SS` 时长 + 中央圆形边框按钮（发送方/已下载显示播放三角，接收方未下载显示下载箭头，点击下载显示下载进度百分比，完成后自动切换播放态）。
+  3. **微信风文件卡片（`FileMessageBubble`）**：纯白圆角卡片，左侧 2 行文件名 + 格式化体积（`B`/`KB`/`M`）+ 下载状态与翡翠绿进度条，右侧按扩展名着色的文档图标（音频/PDF/压缩包/文本代码/通用文档）。
+  4. **纯净圆角图片气泡（`ImageMessageBubble`）**：去除多余气泡外框与内边距，干净圆角图片展示；同步为宿主自定义消息渲染器去除冗余外框。
+  5. **微信风语音条与声波律动动画（`VoiceMessageBubble`）**：按秒数弹性计算宽度 + 三道声波指示（点击播放触发 `1→2→3` 逐级律动动画，播完或再次点击自动停止）+ 秒数显示（如 `3"`）。
+  6. **SDK 附件下载进度与历史消息中间件（`SdkAdapter.ts`）**：`Ops.messageDownloadAttachment` 透传 `onProgress` 派发 `attachment.download.progress` 事件；`Ops.messageLoadHistory` 接入 `afterReceive` 中间件。
+  7. **新增富媒体气泡专项单测（`__tests__/richBubbles.test.tsx`）**：全部 6 个测试套件 45 条 Jest 用例与 `tsc --noEmit` 通过。
+
 ## [0.2.1] - 2026-12-20
 
 - **修改人**：dujiepeng

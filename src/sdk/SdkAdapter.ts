@@ -638,8 +638,14 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
         direction: ChatSearchDirection.UP,
         loadCount: input.limit,
       });
-      const items = sdkMsgs.reverse().map(sdkMsgToKit);
-      for (const m of items) dataLayer.upsertMessage(m);
+      const rawItems = sdkMsgs.reverse().map(sdkMsgToKit);
+      const items: Message[] = [];
+      for (const raw of rawItems) {
+        const processed = await engine.runAfterReceive(raw);
+        if (!processed) continue;
+        dataLayer.upsertMessage(processed);
+        items.push(processed);
+      }
       return { items };
     },
   );
@@ -690,6 +696,12 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
       }
       return new Promise<MessageDownloadAttachmentOutput>((resolve, reject) => {
         sdkClient.chatManager.downloadAttachment(sdkMsg, {
+          onProgress: (_localId: string, progress: number) => {
+            engine.emitKitEvent('attachment.download.progress', {
+              messageId: input.messageId,
+              progress,
+            });
+          },
           onSuccess: (updated: ChatMessage) => {
             const kitMsg = sdkMsgToKit(updated);
             dataLayer.upsertMessage(kitMsg);
