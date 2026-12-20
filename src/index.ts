@@ -133,6 +133,16 @@ export { default as MemberSelectPage } from './pages/MemberSelectPage';
 export { default as GroupInfoFormPage } from './pages/GroupInfoFormPage';
 export { default as LocationExamplePage } from './pages/LocationExamplePage';
 export { default as ConfirmDialogPage } from './pages/ConfirmDialogPage';
+export {
+  EmNavBar,
+  EmBackIcon,
+  EmMoreIcon,
+  EmVoiceIcon,
+  EmKeyboardIcon,
+  EmEmojiIcon,
+  EmPlusIcon,
+} from './components/EmNavBar';
+export type { EmNavBarProps, EmIconProps } from './components/EmNavBar';
 
 // 数据层
 export { DataLayer, DEFAULT_WINDOW_SIZE } from './data/DataLayer';

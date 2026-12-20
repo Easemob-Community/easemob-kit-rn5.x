@@ -7,6 +7,7 @@
 
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import EmNavBar from '../components/EmNavBar';
 import { EM_COLORS } from '../theme';
 
 export interface RequestComposePageProps {
@@ -35,13 +36,8 @@ export default function RequestComposePage({
 
   return (
     <View style={styles.container} testID="request-compose-page">
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack}>
-          <Text style={styles.backText}>‹ 返回</Text>
-        </TouchableOpacity>
-        <Text style={styles.title}>验证附言</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      {/* 统一零依赖顶部导航栏 */}
+      <EmNavBar title="验证附言" onBack={onBack} />
 
       <View style={styles.body}>
         <Text style={styles.label}>请填写好友验证信息</Text>

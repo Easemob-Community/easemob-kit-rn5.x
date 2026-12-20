@@ -19,6 +19,7 @@ import {
   View,
 } from 'react-native';
 import EmAvatar from '../components/EmAvatar';
+import EmNavBar from '../components/EmNavBar';
 import { KitEngine } from '../core/engine';
 import { User } from '../core/models';
 import { EventNames, Ops } from '../generated/catalog';
@@ -105,15 +106,8 @@ export default function AddContactPage({
 
   return (
     <View style={styles.container} testID="add-contact-page">
-      {/* 顶部导航栏 */}
-      <View style={styles.header}>
-        {onBack && (
-          <TouchableOpacity onPress={onBack} style={styles.backBtn} testID="add-contact-back">
-            <Text style={styles.backText}>‹ 返回</Text>
-          </TouchableOpacity>
-        )}
-        <Text style={styles.title}>添加好友</Text>
-      </View>
+      {/* 统一零依赖顶部导航栏 */}
+      <EmNavBar title="添加好友" onBack={onBack} backTestID="add-contact-back" />
 
       {/* 搜索栏 + 搜索按钮 */}
       <View style={styles.searchRow}>

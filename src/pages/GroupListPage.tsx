@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import EmAvatar from '../components/EmAvatar';
+import EmNavBar from '../components/EmNavBar';
 import { KitEngine } from '../core/engine';
 import { ConversationType, Group } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
@@ -38,14 +39,8 @@ export default function GroupListPage({
 
   return (
     <View style={styles.container} testID="group-list-page">
-      <View style={styles.header}>
-        {onBack && (
-          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-            <Text style={styles.backText}>返回</Text>
-          </TouchableOpacity>
-        )}
-        <Text style={styles.title}>我的群聊</Text>
-      </View>
+      {/* 统一零依赖顶部导航栏 */}
+      <EmNavBar title="我的群聊" onBack={onBack} />
 
       <FlatList
         data={groups}

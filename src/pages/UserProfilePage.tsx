@@ -10,6 +10,7 @@
 import React from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import EmAvatar from '../components/EmAvatar';
+import EmNavBar from '../components/EmNavBar';
 import { EM_COLORS } from '../theme';
 
 export interface UserProfilePageProps {
@@ -56,12 +57,8 @@ export default function UserProfilePage({
 
   return (
     <View style={styles.container} testID="user-profile-page">
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-          <Text style={styles.backText}>‹ 返回</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>用户资料</Text>
-      </View>
+      {/* 统一零依赖顶部导航栏 */}
+      <EmNavBar title="用户资料" onBack={onBack} />
 
       <View style={styles.card}>
         <EmAvatar seed={userId} name={displayName} size={60} borderRadius={14} style={styles.avatar} />

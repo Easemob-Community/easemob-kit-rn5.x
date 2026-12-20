@@ -9,6 +9,7 @@
 import React from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import EmAvatar from '../components/EmAvatar';
+import EmNavBar from '../components/EmNavBar';
 import { KitEngine } from '../core/engine';
 import { groupMemberTap } from '../core/ops';
 import { Intents, Ops } from '../generated/catalog';
@@ -86,14 +87,8 @@ export default function GroupDetailPage({
 
   return (
     <View style={styles.container} testID="group-detail-page">
-      <View style={styles.header}>
-        {onBack && (
-          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-            <Text style={styles.backText}>‹ 返回</Text>
-          </TouchableOpacity>
-        )}
-        <Text style={styles.headerTitle}>群聊详情</Text>
-      </View>
+      {/* 统一零依赖顶部导航栏 */}
+      <EmNavBar title="群聊详情" onBack={onBack} />
 
       <View style={styles.card}>
         <EmAvatar seed={groupId} name={title} isGroup size={56} borderRadius={14} style={styles.avatar} />

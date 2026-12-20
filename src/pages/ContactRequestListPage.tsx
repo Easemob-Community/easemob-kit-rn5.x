@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import EmAvatar from '../components/EmAvatar';
+import EmNavBar from '../components/EmNavBar';
 import { KitEngine } from '../core/engine';
 import { ContactRequest, ContactRequestStatus } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
@@ -45,14 +46,8 @@ export default function ContactRequestListPage({
 
   return (
     <View style={styles.container} testID="contact-request-list-page">
-      <View style={styles.header}>
-        {onBack && (
-          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-            <Text style={styles.backText}>‹ 返回</Text>
-          </TouchableOpacity>
-        )}
-        <Text style={styles.title}>新的朋友</Text>
-      </View>
+      {/* 统一零依赖顶部导航栏 */}
+      <EmNavBar title="新的朋友" onBack={onBack} />
 
       <FlatList
         data={requests}

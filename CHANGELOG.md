@@ -2,6 +2,15 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.2.4] - 2026-12-20
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-20
+- **修改版本**：`0.2.4`
+- **修改内容**：
+  1. **零依赖统一顶部导航栏与纯 View 矢量图标（`EmNavBar.tsx`）**：新增 `EmNavBar` 及 `EmBackIcon`、`EmMoreIcon`、`EmVoiceIcon`、`EmKeyboardIcon`、`EmEmojiIcon`、`EmPlusIcon`，不依赖第三方图标库即可在真机与 Web 上呈现与 iOS / Android / Flutter / 鸿蒙一致的深色 `<` 返回箭头、`•••` 更多图标和单色圆形线框输入栏图标。
+  2. **全二级页面导航栏视觉对齐**：替换 `ChatPage`、`AddContactPage`、`GroupDetailPage`、`GroupListPage`、`UserProfilePage`、`RequestComposePage`、`ContactRequestListPage`、`GroupMemberListPage` 中的绿色文字「‹ 返回 / 详情」；聊天页移除多余的「单聊/群聊」副标题，支持 `showHeader` 开关方便宿主接入 `react-navigation` 原生导航栏时隐藏内部顶栏。
+
 ## [0.2.3] - 2026-12-20
 
 - **修改人**：dujiepeng

@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import EmNavBar from '../components/EmNavBar';
 import { KitEngine } from '../core/engine';
 import { GroupMember, GroupMemberRole } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
@@ -52,14 +53,8 @@ export default function GroupMemberListPage({
 
   return (
     <View style={styles.container} testID="group-member-list-page">
-      <View style={styles.header}>
-        {onBack && (
-          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-            <Text style={styles.backText}>返回</Text>
-          </TouchableOpacity>
-        )}
-        <Text style={styles.title}>群成员 ({members.length})</Text>
-      </View>
+      {/* 统一零依赖顶部导航栏 */}
+      <EmNavBar title={`群成员 (${members.length})`} onBack={onBack} />
 
       <FlatList
         data={members}

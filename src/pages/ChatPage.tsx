@@ -31,6 +31,14 @@ import {
 import ComposerPlusPanel from '../components/ComposerPlusPanel';
 import EmAvatar from '../components/EmAvatar';
 import {
+  EmEmojiIcon,
+  EmKeyboardIcon,
+  EmMoreIcon,
+  EmNavBar,
+  EmPlusIcon,
+  EmVoiceIcon,
+} from '../components/EmNavBar';
+import {
   FileMessageBubble,
   formatChatTimestamp,
   ImageMessageBubble,
@@ -79,6 +87,8 @@ export interface ChatPageProps {
   currentUserId?: string;
   /** 返回按钮回调 */
   onBack?: () => void;
+  /** 是否显示内置顶部导航栏（宿主使用 react-navigation 原生 Header 时可传 false） */
+  showHeader?: boolean;
 }
 
 /** 附件下载进度事件名（由 SdkAdapter.messageDownloadAttachment 派发） */
@@ -214,6 +224,7 @@ export default function ChatPage({
   title,
   currentUserId = 'me',
   onBack,
+  showHeader = true,
 }: ChatPageProps): React.ReactElement {
   const convKey = useMemo(
     () => dataLayer.convKey(conversationType, conversationId),
@@ -471,34 +482,29 @@ export default function ChatPage({
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       testID="chat-page"
     >
-      {/* 标题栏 */}
-      <View style={styles.header}>
-        {onBack && (
-          <TouchableOpacity style={styles.backBtn} testID="chat-back-btn" onPress={onBack}>
-            <Text style={styles.backText}>‹ 返回</Text>
+      {/* 统一零依赖顶部导航栏（深色 < 返回箭头 + 居中标题 + 右侧三点更多图标） */}
+      <EmNavBar
+        title={title || conversationId}
+        onBack={onBack}
+        backTestID="chat-back-btn"
+        showHeader={showHeader}
+        right={
+          <TouchableOpacity
+            style={styles.infoBtn}
+            testID="chat-info-btn"
+            accessibilityRole="button"
+            accessibilityLabel="聊天详情"
+            onPress={() =>
+              void kit.intents.emit(Intents.chatInfoTap, {
+                conversationId,
+                type: conversationType,
+              })
+            }
+          >
+            <EmMoreIcon />
           </TouchableOpacity>
-        )}
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {title || conversationId}
-          </Text>
-          <Text style={styles.headerSub}>
-            {conversationType === ConversationType.Group ? '群聊' : '单聊'}
-          </Text>
-        </View>
-        <TouchableOpacity
-          style={styles.infoBtn}
-          testID="chat-info-btn"
-          onPress={() =>
-            void kit.intents.emit(Intents.chatInfoTap, {
-              conversationId,
-              type: conversationType,
-            })
-          }
-        >
-          <Text style={styles.infoText}>详情</Text>
-        </TouchableOpacity>
-      </View>
+        }
+      />
 
       {/* 顶部横幅插槽 */}
       {kit.renderSlot(SlotIds.chatBanner, { conversationId, type: conversationType })}
@@ -686,13 +692,15 @@ export default function ChatPage({
         <TouchableOpacity
           style={styles.iconBtn}
           testID="composer-voice-btn"
+          accessibilityRole="button"
+          accessibilityLabel={voiceMode ? '切换键盘输入' : '切换语音输入'}
           onPress={() => {
             setVoiceMode((v) => !v);
             setShowEmojiPanel(false);
             setShowPlusPanel(false);
           }}
         >
-          <Text style={styles.iconBtnText}>{voiceMode ? '⌨' : '🎙'}</Text>
+          {voiceMode ? <EmKeyboardIcon /> : <EmVoiceIcon />}
         </TouchableOpacity>
 
         {voiceMode ? (
@@ -728,6 +736,8 @@ export default function ChatPage({
         <TouchableOpacity
           style={styles.iconBtn}
           testID="composer-emoji-btn"
+          accessibilityRole="button"
+          accessibilityLabel="选择表情"
           onPress={() => {
             Keyboard.dismiss();
             setVoiceMode(false);
@@ -735,7 +745,7 @@ export default function ChatPage({
             setShowEmojiPanel((v) => !v);
           }}
         >
-          <Text style={styles.iconBtnText}>☺</Text>
+          <EmEmojiIcon />
         </TouchableOpacity>
 
         {hasDraft ? (
@@ -750,13 +760,15 @@ export default function ChatPage({
           <TouchableOpacity
             style={styles.plusBtn}
             testID="composer-plus-btn"
+            accessibilityRole="button"
+            accessibilityLabel="更多功能"
             onPress={() => {
               Keyboard.dismiss();
               setShowEmojiPanel(false);
               setShowPlusPanel((v) => !v);
             }}
           >
-            <Text style={styles.plusText}>+</Text>
+            <EmPlusIcon />
           </TouchableOpacity>
         )}
       </View>
@@ -892,22 +904,14 @@ const styles = StyleSheet.create({
     borderTopColor: EM_COLORS.line,
     gap: 8,
   },
-  // 统一语音、表情、加号按钮尺寸（36×36）与底部对齐基线
+  // 统一语音、表情、加号按钮尺寸（36×36）与底部对齐基线，使用纯 View 单色圆形线框图标
   iconBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
     marginBottom: 1,
-    backgroundColor: EM_COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  // 统一语音与表情图标视觉字号（20pt）
-  iconBtnText: {
-    fontSize: 20,
-    lineHeight: 22,
-    textAlign: 'center',
-    color: EM_COLORS.ink,
   },
   holdToTalkBtn: {
     flex: 1,
@@ -936,23 +940,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: EM_COLORS.ink,
   },
-  // 加号按钮与语音/表情按钮尺寸完全一致（36×36）
+  // 加号按钮与语音/表情按钮尺寸完全一致（36×36），统一使用单色圆形线框图标
   plusBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
     marginBottom: 1,
-    backgroundColor: EM_COLORS.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  // 加号图标视觉字号与语音/表情按钮完全一致（20pt）
-  plusText: {
-    fontSize: 20,
-    lineHeight: 22,
-    textAlign: 'center',
-    color: EM_COLORS.brand,
-    fontWeight: '600',
   },
   sendBtn: {
     paddingHorizontal: 14,
