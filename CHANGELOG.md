@@ -2,6 +2,22 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.3.2] - 2026-12-21
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-21
+- **修改版本**：`0.3.2`
+- **修改内容**：
+  1. **收敛 Kit 层消息举报分层边界（`src/sdk/SdkAdapter.ts`）**：
+     - 环信 5.x 客户端 SDK 已明确不再支持消息举报，清理 `Ops.messageReport` 默认实现中动态探测 `chatManager.reportMessage` 的代码；
+     - 默认实现改为明确抛出提示，指引宿主通过 `override(Ops.messageReport)` 对接自身业务 AppServer。
+  2. **Demo 层接入业务侧消息举报接口（`demo/src/chatService.ts`）**：
+     - 新增 `reportMessageToAppServer` 与 `fetchMyMessageReports`；
+     - 在 `initDemoKit` 中通过 `demoKit.override(Ops.messageReport, ...)` 真实调用 `server-demo` 的 `POST ${APP_SERVER_BASE}/api/messages/report`（携带 `Bearer <sessionToken>`，请求体包含 `messageId`、`conversationId`、`conversationType`、`tag`、`reason`）。
+  3. **E2E 验收与版本同步（`demo/__tests__/phase2.e2e.test.tsx`）**：
+     - 在 `phase2.e2e.test.tsx` 中同步校验消息举报真实命中 `server-demo` `/api/messages/report` 并持久化落盘，同时补充 Kit 默认 `Ops.messageReport` 提示边界测试；
+     - 同步迭代根包与 Demo 版本号至 `0.3.2`。
+
 ## [0.3.1] - 2026-12-20
 
 - **修改人**：dujiepeng

@@ -1299,14 +1299,11 @@ function registerSdkOps(engine: KitEngine, state: SdkState): void {
     return { messages: originals.map(sdkMsgToKit) };
   });
 
-  /** 举报违规消息（RN SDK 5.1.0 未暴露原生 reportMessage 时静默降级，由 builtin.report 统一发出 feedback，亦支持宿主 override） */
-  engine.register(Ops.messageReport, async ({ messageId, tag, reason }) => {
-    const manager = sdkClient.chatManager as unknown as {
-      reportMessage?: (params: { msgId: string; tag: string; reason: string }) => Promise<void>;
-    };
-    if (typeof manager.reportMessage === 'function') {
-      await manager.reportMessage({ msgId: messageId, tag, reason: reason ?? '' });
-    }
+  /** 举报违规消息（环信 5.x 已不再支持客户端消息举报，默认实现仅提示由宿主通过 override(Ops.messageReport) 对接业务 AppServer） */
+  engine.register(Ops.messageReport, async () => {
+    throw new Error(
+      '环信 5.x 不再支持客户端消息举报，请由宿主通过 override(Ops.messageReport) 对接业务 AppServer',
+    );
   });
 
   /** 添加消息表情回应 */

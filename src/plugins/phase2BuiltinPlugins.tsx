@@ -150,7 +150,7 @@ export function createBuiltinQuotePlugin(engine: KitEngine): EmPlugin {
 
   return {
     id: BuiltinPluginIds.quote,
-    version: '0.3.1',
+    version: '0.3.2',
     isBuiltin: true,
     install(api) {
       // 1. 激活消息长按菜单中的「引用」动作
@@ -329,7 +329,7 @@ function EditMessageModalHost({
 export function createBuiltinEditPlugin(engine: KitEngine): EmPlugin {
   return {
     id: BuiltinPluginIds.edit,
-    version: '0.3.1',
+    version: '0.3.2',
     isBuiltin: true,
     install(api) {
       // 1. 激活己方文本消息的「编辑」动作
@@ -456,7 +456,7 @@ function PinnedMessageBanner({
 export function createBuiltinPinPlugin(engine: KitEngine, dataLayer?: DataLayer): EmPlugin {
   return {
     id: BuiltinPluginIds.pin,
-    version: '0.3.1',
+    version: '0.3.2',
     isBuiltin: true,
     install(api) {
       // 1. 激活消息长按菜单中的「置顶 / 取消置顶」动作
@@ -512,7 +512,7 @@ export function createBuiltinPinPlugin(engine: KitEngine, dataLayer?: DataLayer)
 export function createBuiltinForwardPlugin(engine: KitEngine): EmPlugin {
   return {
     id: BuiltinPluginIds.forward,
-    version: '0.3.1',
+    version: '0.3.2',
     isBuiltin: true,
     install(api) {
       // 1. 注册逐条转发流程：selectTarget -> forward
@@ -656,7 +656,7 @@ export function createBuiltinForwardPlugin(engine: KitEngine): EmPlugin {
 export function createBuiltinReportPlugin(engine: KitEngine): EmPlugin {
   return {
     id: BuiltinPluginIds.report,
-    version: '0.3.1',
+    version: '0.3.2',
     isBuiltin: true,
     install(api) {
       // 1. 注册举报流程：fillReason -> report

@@ -3,8 +3,8 @@
  *
  * Demo 层接入逻辑（严格遵循分层边界）：
  * - Demo 直接初始化环信 5.x SDK，并通过 setupKit 交给 @emkit/react-native
- * - 所有对 server-demo 的 HTTP 请求（登录、注册、个人资料 GET/PATCH /api/me、真模糊搜索 /api/users/search）
- *   均在 Demo 层完成，并通过 tokenProvider 与 Ops.contactSearchUser 注入给 kit
+ * - 所有对 server-demo 的 HTTP 请求（登录、注册、个人资料 GET/PATCH /api/me、真模糊搜索 /api/users/search、消息举报 POST /api/messages/report）
+ *   均在 Demo 层完成，并通过 tokenProvider、Ops.contactSearchUser 与 Ops.messageReport 注入给 kit
  */
 
 import React from 'react';
@@ -12,6 +12,7 @@ import { Alert } from 'react-native';
 import { ChatClient, ChatOptions } from 'react-native-chat-sdk';
 import {
   BuiltinStackAdapter,
+  ConversationType,
   createBuiltinAdapter,
   DataLayer,
   KitEngine,
@@ -209,6 +210,70 @@ export async function searchUsersFromAppServer(keyword: string): Promise<User[]>
   }));
 }
 
+/** server-demo 消息举报记录结构 */
+export interface DemoMessageReportRecord {
+  reportId: string;
+  messageId: string;
+  conversationId: string;
+  conversationType: string;
+  tag: string;
+  reason: string;
+  reporterId: string;
+  status: string;
+  createdAt: string;
+}
+
+/** 调用 server-demo POST /api/messages/report 提交业务侧消息举报 */
+export async function reportMessageToAppServer(params: {
+  messageId: string;
+  conversationId: string;
+  conversationType: string;
+  tag: string;
+  reason: string;
+}): Promise<DemoMessageReportRecord> {
+  if (!_sessionToken) {
+    throw new Error('登录状态已失效，请重新登录');
+  }
+  const resp = await fetch(`${APP_SERVER_BASE}/api/messages/report`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${_sessionToken}`,
+    },
+    body: JSON.stringify({
+      messageId: params.messageId,
+      conversationId: params.conversationId,
+      conversationType: params.conversationType,
+      tag: params.tag,
+      reason: params.reason,
+    }),
+  });
+  if (!resp.ok) {
+    const msg = await readErrorMessage(resp, `举报消息失败（HTTP ${resp.status}）`);
+    throw new Error(msg);
+  }
+  return (await resp.json()) as DemoMessageReportRecord;
+}
+
+/** 查询当前登录用户已提交的消息举报记录（GET /api/messages/reports） */
+export async function fetchMyMessageReports(): Promise<DemoMessageReportRecord[]> {
+  if (!_sessionToken) {
+    throw new Error('登录状态已失效，请重新登录');
+  }
+  const resp = await fetch(`${APP_SERVER_BASE}/api/messages/reports`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${_sessionToken}`,
+    },
+  });
+  if (!resp.ok) {
+    const msg = await readErrorMessage(resp, `获取举报记录失败（HTTP ${resp.status}）`);
+    throw new Error(msg);
+  }
+  const data = (await resp.json()) as { reports?: DemoMessageReportRecord[] };
+  return data.reports ?? [];
+}
+
 /** 根据位置信息生成 server-demo 模拟地图缩略图 URL */
 export function buildMockMapUrl(location: Location): string {
   const encodedName = encodeURIComponent(location.name || '位置');
@@ -331,6 +396,18 @@ export async function initDemoKit(passwordProvider: () => string): Promise<{
   demoKit.override(Ops.contactSearchUser, async ({ keyword }) => {
     const items = await searchUsersFromAppServer(keyword);
     return { items };
+  });
+
+  // 宿主覆盖 message.report，真实调用 server-demo /api/messages/report 落盘业务侧举报
+  demoKit.override(Ops.messageReport, async ({ messageId, tag, reason }) => {
+    const orig = dataLayer.findMessageById(messageId);
+    await reportMessageToAppServer({
+      messageId,
+      conversationId: orig?.conversationId ?? '',
+      conversationType: orig?.conversationType ?? ConversationType.Single,
+      tag,
+      reason: reason ?? '',
+    });
   });
 
   // 注册位置消息收发中间件与自定义地图卡片渲染器示范

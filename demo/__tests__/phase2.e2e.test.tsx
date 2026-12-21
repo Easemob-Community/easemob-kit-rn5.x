@@ -401,7 +401,7 @@ import {
 import { setupKit } from '@emkit/react-native/sdk';
 import { createTranslatePlugin } from '@emkit/react-native-translate';
 import App from '../App';
-import { demoKit, initDemoKit } from '../src/chatService';
+import { demoKit, fetchMyMessageReports, initDemoKit } from '../src/chatService';
 
 describe('RN 端二期 8 项全链路互动 E2E 验收（真实 server-demo http://127.0.0.1:3000 + 完整 Demo 渲染）', () => {
   const uniqueSuffix = Date.now().toString(36);
@@ -565,8 +565,8 @@ describe('RN 端二期 8 项全链路互动 E2E 验收（真实 server-demo http
     expect(view.queryByTestId('chat-pinned-banner')).toBeNull();
 
     // =========================================================================
-    // 验收 5：消息举报（builtin.report）
-    // 长按举报 → 打开 ReportMessagePage 选原因提交 → 触发 1 次 feedback 无崩溃
+    // 验收 5：消息举报（builtin.report + Demo override -> server-demo /api/messages/report）
+    // 长按举报 → 打开 ReportMessagePage 选原因提交 → 真实命中 server-demo 落盘并触发 1 次 success feedback
     // =========================================================================
     const reportFeedbacks: Array<{ kind?: string; messageKey?: string }> = [];
     const unsubReportFb = demoKit.onKitEvent(EventNames.feedback, (p) => {
@@ -579,9 +579,19 @@ describe('RN 端二期 8 项全链路互动 E2E 验收（真实 server-demo http
     fireEvent.changeText(view.getByTestId('report-reason-input'), '疑似广告推广');
     fireEvent.press(view.getByTestId('report-submit-btn'));
     await waitFor(() => expect(view.queryByTestId('report-message-page')).toBeNull());
-    expect(reportFeedbacks).toHaveLength(1);
+    await waitFor(() => expect(reportFeedbacks).toHaveLength(1));
     expect(reportFeedbacks[0]?.kind).toBe('success');
     unsubReportFb();
+
+    // 校验真实 server-demo 已持久化该条消息举报记录
+    const persistedReports = await fetchMyMessageReports();
+    const matchedReport = persistedReports.find((r) => r.messageId === msg2.messageId);
+    expect(matchedReport).toBeTruthy();
+    expect(matchedReport?.conversationId).toBe('peer_a');
+    expect(matchedReport?.conversationType).toBe('single');
+    expect(matchedReport?.tag).toBe('垃圾广告');
+    expect(matchedReport?.reason).toBe('疑似广告推广');
+    expect(matchedReport?.status).toBe('received');
 
     // =========================================================================
     // 验收 6：表情回应（@emkit/react-native-reaction）
@@ -819,5 +829,19 @@ describe('RN 端二期 8 项全链路互动 E2E 验收（真实 server-demo http
     );
     expect(viewB.queryByTestId('translation-card-tr_fail_1')).toBeNull();
     mockSdkState.shouldFailTranslate = false;
+  });
+
+  it('分层边界验证：Kit 层 Ops.messageReport 默认实现仅提示由宿主 override 对接业务 AppServer', async () => {
+    const rawEngine = new KitEngine();
+    setupKit(rawEngine, ChatClient.getInstance(), {
+      tokenProvider: async () => ({ token: 'tok' }),
+    });
+    await expect(
+      rawEngine.run(Ops.messageReport, {
+        messageId: 'msg_no_override',
+        tag: '垃圾广告',
+        reason: '测试默认提示',
+      }),
+    ).rejects.toThrow(/override\(Ops\.messageReport\).*AppServer/);
   });
 });
