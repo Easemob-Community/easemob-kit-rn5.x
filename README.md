@@ -111,12 +111,12 @@ npm install ./vendor/emkit-react-native-0.2.6.tgz
 {
   "dependencies": {
     "react-native-chat-sdk": "^5.1.0",
-    "@emkit/react-native": "file:../easemob-uikit-rn5.x"
+    "@emkit/react-native": "file:../easemob-kit-rn5.x"
   }
 }
 ```
 
-> **提示（Metro 打包配置）**：使用本地相对路径链接外部目录时，请在宿主项目的 `metro.config.js` 中把 `easemob-uikit-rn5.x` 加入 `watchFolders`，并在 `resolver.nodeModulesPaths` 中优先解析宿主自身的 `node_modules`，避免出现两份 `react` / `react-native` 实例。
+> **提示（Metro 打包配置）**：使用本地相对路径链接外部目录时，请在宿主项目的 `metro.config.js` 中把 `easemob-kit-rn5.x` 加入 `watchFolders`，并在 `resolver.nodeModulesPaths` 中优先解析宿主自身的 `node_modules`，避免出现两份 `react` / `react-native` 实例。
 
 ### 4.4 两个导出入口说明
 
