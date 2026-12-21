@@ -48,6 +48,7 @@
 | `bubbleSelfText` | `#FFFFFF` | 己方消息文字颜色 |
 | `bubblePeerBg` | `#FFFFFF` | 对方消息气泡背景 |
 | `bubblePeerText` | `#16201E` | 对方消息文字颜色 |
+| `bubbleRadius` | `14` | 消息气泡圆角半径（单位 `pt`） |
 
 ### 2.2 集中配置示例
 
@@ -57,15 +58,23 @@ import { kit } from '@emkit/react-native';
 kit.configure({
   // 第 1 档：按需覆盖部分主题 Token（未填写的保持翡翠绿默认值）
   theme: {
-    primaryColor: '#0E8A78',
-    bubbleSelfBg: '#0E8A78',
-    backgroundColor: '#F2F5F4',
+    primaryColor: '#2563EB',
+    bubbleSelfBg: '#2563EB',
+    backgroundColor: '#F3F6FC',
+    borderColor: '#DCE5F5',
+    bubbleRadius: 14,
   },
   // 第 2 档：切换内置交互呈现偏好
   messageMenuStyle: 'sheet',              // 'popover' | 'sheet'
   conversationActionTrigger: 'longPress', // 'longPress' | 'swipe'
 });
 ```
+
+#### 实拍效果对比（默认主题 vs 品牌深海蓝主题）
+
+| 默认翡翠绿主题 | 第 1 档：品牌深海蓝 `#2563EB` + 14 圆角 |
+| :---: | :---: |
+| <img src="images/06_chat.png" width="260" alt="默认聊天页" /> | <img src="images/custom/custom_01_theme_brand.png" width="260" alt="品牌深海蓝主题聊天页" /> |
 
 ---
 
@@ -119,6 +128,12 @@ export function customizeComposerPlus(kit: KitEngine): void {
   );
 }
 ```
+
+#### 实拍效果对比（默认加号面板 vs 定制业务按钮）
+
+| 默认 4×2 加号面板 | 第 3 档：隐藏音视频并追加「发订单」「发合同」 |
+| :---: | :---: |
+| <img src="images/08_chat_plus.png" width="260" alt="默认加号面板" /> | <img src="images/custom/custom_02_plus_actions.png" width="260" alt="定制业务按钮加号面板" /> |
 
 ### 3.2 第 4 档：替换呈现器（保留 UIKit 业务逻辑）
 
@@ -205,6 +220,12 @@ export function registerCustomSlots(kit: KitEngine): void {
   });
 }
 ```
+
+#### 实拍效果对比（默认聊天页 vs 局部插槽定制）
+
+| 默认聊天页 | 第 5 档：`chatBanner` 横幅 + `messageBubbleBottom` 业务标签 |
+| :---: | :---: |
+| <img src="images/06_chat.png" width="260" alt="默认聊天页" /> | <img src="images/custom/custom_03_slots.png" width="260" alt="局部插槽效果聊天页" /> |
 
 ### 4.2 整页替换
 
@@ -363,6 +384,12 @@ export function registerLocationCardExtensions(kit: KitEngine): void {
   });
 }
 ```
+
+#### 实拍效果对比（默认聊天页 vs 收发双方向自定义位置静态地图卡片）
+
+| 默认聊天页 | 消息管道 + 全局渲染器（收发双方向位置地图卡片） |
+| :---: | :---: |
+| <img src="images/06_chat.png" width="260" alt="默认聊天页" /> | <img src="images/custom/custom_04_custom_renderer.png" width="260" alt="自定义位置静态地图卡片" /> |
 
 ---
 

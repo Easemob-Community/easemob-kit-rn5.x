@@ -1488,10 +1488,34 @@ export function setupKit(
 ): DataLayer {
   const dataLayer = new DataLayer();
 
+  // 解析用户资料提供者：优先使用宿主注入的 userProvider/profileProvider，未注入时回退环信 SDK userManager 批量拉取
+  const resolvedUserProvider =
+    config.userProvider ??
+    config.profileProvider ??
+    (async (userIds: string[]): Promise<User[]> => {
+      if (!sdkClient.userManager?.fetchUserInfoById || userIds.length === 0) {
+        return [];
+      }
+      try {
+        const infoMap = await sdkClient.userManager.fetchUserInfoById(userIds);
+        const list: User[] = [];
+        infoMap.forEach((info, uid) => {
+          list.push({
+            userId: info.userId || uid,
+            nickname: info.nickName || undefined,
+            avatarUrl: info.avatarUrl || undefined,
+          });
+        });
+        return list;
+      } catch {
+        return [];
+      }
+    });
+
   // 注入集中配置
   engine.configure({
     theme: config.theme,
-    userProvider: config.userProvider,
+    userProvider: resolvedUserProvider,
     messageMenuStyle: config.messageMenuStyle,
     conversationActionTrigger: config.conversationActionTrigger,
   });

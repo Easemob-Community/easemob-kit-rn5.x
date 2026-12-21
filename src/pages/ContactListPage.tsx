@@ -76,6 +76,8 @@ export default function ContactListPage({
 }: ContactListPageProps): React.ReactElement {
   /** 好友列表状态 */
   const [contacts, setContacts] = useState<User[]>(() => dataLayer.getContacts());
+  /** 用户资料缓存状态（确保资料更新后通讯录实时刷新头像与昵称） */
+  const [users, setUsers] = useState<Map<string, User>>(() => dataLayer.getUsers());
   /** 顶部搜索关键词 */
   const [keyword, setKeyword] = useState('');
   /** 待处理好友申请数量 */
@@ -102,28 +104,43 @@ export default function ContactListPage({
   /** 标记当前是否正在手指按住/拖拽索引栏 */
   const isTouchingIndexRef = useRef<boolean>(false);
 
-  /** 订阅数据层好友与好友申请变更 */
+  /** 订阅数据层好友、用户资料缓存与好友申请变更 */
   useEffect(() => {
     const unsubContacts = dataLayer.subscribeContacts(setContacts);
+    const unsubUsers = dataLayer.subscribeUsers(setUsers);
     const unsubReqs = dataLayer.subscribeContactRequests((reqs) => {
       setPendingCount(reqs.filter((r) => r.status === ContactRequestStatus.Pending).length);
     });
     return () => {
       unsubContacts();
+      unsubUsers();
       unsubReqs();
     };
   }, [dataLayer]);
 
+  /** 将联系人列表与最新用户资料缓存合并，确保昵称与头像实时同步 */
+  const mergedContacts = useMemo(() => {
+    return contacts.map((c) => {
+      const latest = users.get(c.userId);
+      if (!latest) return c;
+      return {
+        ...c,
+        nickname: latest.nickname || c.nickname,
+        avatarUrl: latest.avatarUrl || c.avatarUrl,
+      };
+    });
+  }, [contacts, users]);
+
   /** 按搜索词过滤好友列表 */
   const filteredContacts = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter(
+    if (!q) return mergedContacts;
+    return mergedContacts.filter(
       (c) =>
         c.userId.toLowerCase().includes(q) ||
         (c.nickname ?? '').toLowerCase().includes(q),
     );
-  }, [contacts, keyword]);
+  }, [mergedContacts, keyword]);
 
   /** 将过滤后的好友按中文拼音首字母（A–Z / #）分组并排序 */
   const sections = useMemo(
@@ -440,9 +457,11 @@ export default function ContactListPage({
                 <EmAvatar
                   seed={user.userId}
                   name={user.nickname || user.userId}
+                  avatarUrl={user.avatarUrl}
                   size={40}
                   borderRadius={10}
                   style={styles.avatar}
+                  testID={`contact-avatar-${user.userId}`}
                 />
                 <View style={styles.contactInfo}>
                   <Text style={styles.name} numberOfLines={1}>

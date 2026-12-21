@@ -215,6 +215,8 @@ export interface KitThemeTokens {
   bubbleSelfText: string;
   bubblePeerBg: string;
   bubblePeerText: string;
+  /** 消息气泡圆角半径（默认 14） */
+  bubbleRadius: number;
 }
 
 /** 默认主题令牌（翡翠绿设计体系） */
@@ -230,6 +232,7 @@ export const DEFAULT_THEME_TOKENS: KitThemeTokens = {
   bubbleSelfText: '#FFFFFF',
   bubblePeerBg: '#FFFFFF',
   bubblePeerText: '#16201E',
+  bubbleRadius: 14,
 };
 
 /** 资料提供者：宿主批量提供昵称与头像 */
@@ -244,6 +247,8 @@ export interface KitConfig {
   theme?: Partial<KitThemeTokens>;
   /** 宿主资料提供者 */
   userProvider?: UserProfileProvider;
+  /** 宿主资料提供者别名（兼容 profileProvider 命名） */
+  profileProvider?: UserProfileProvider;
   /** 长按菜单样式偏好：气泡或底部面板 */
   messageMenuStyle?: 'popover' | 'sheet';
   /** 会话列表交互偏好：长按或侧滑 */
@@ -270,7 +275,7 @@ function uid(): string {
 
 export class KitEngine {
   /** kit 版本号 */
-  static readonly VERSION = '0.3.2';
+  static readonly VERSION = '0.3.3';
 
   // --- Op 注册表 ---
   private _impls = new Map<string, OpImpl<unknown, unknown>>();
@@ -341,6 +346,19 @@ export class KitEngine {
   /** 获取当前主题令牌 */
   get theme(): Readonly<KitThemeTokens> {
     return this._theme;
+  }
+
+  /**
+   * 批量拉取用户资料：
+   * 优先调用宿主注入的 userProvider / profileProvider，未配置时返回空数组。
+   */
+  async fetchUserProfiles(userIds: string[], groupId?: string): Promise<User[]> {
+    const provider = this._config.userProvider ?? this._config.profileProvider;
+    const uniqueIds = [...new Set(userIds.map((id) => id.trim()).filter(Boolean))];
+    if (!provider || uniqueIds.length === 0) {
+      return [];
+    }
+    return provider(uniqueIds, groupId);
   }
 
   // ---- Op API ----

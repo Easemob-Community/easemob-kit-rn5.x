@@ -2,6 +2,23 @@
 
 本文件记录 `@emkit/react-native` 的版本演进与重要改动。
 
+## [0.3.3] - 2026-12-21
+
+- **修改人**：dujiepeng
+- **修改时间**：2026-12-21
+- **修改版本**：`0.3.3`
+- **修改内容**：
+  1. **补齐真实头像（`avatarUrl`）与昵称（`nickname`）实时渲染（`src/components/EmAvatar.tsx`、`src/pages/ChatPage.tsx`、`src/pages/ConversationListPage.tsx`、`src/pages/ContactListPage.tsx`、`src/data/DataLayer.ts`、`src/core/engine.ts`、`src/sdk/SdkAdapter.ts`）**：
+     - `EmAvatar` 新增可选 `avatarUrl` 属性，非空且未加载失败时渲染圆角 `<Image>`，`onError` 或为空时优雅回退彩色首字占位，URL 更新后自动重置错误状态；
+     - `DataLayer` 新增 `getUsers()` 快照接口；`KitEngine` 新增 `fetchUserProfiles` 统一拉取入口并兼容 `profileProvider` 配置别名，同时为 `KitThemeTokens` 补充 `bubbleRadius`（默认 `14`）；`SdkAdapter` 在宿主未注入 `userProvider` 时自动回退环信 SDK `userManager.fetchUserInfoById`；
+     - `ChatPage`、`ConversationListPage` 与 `ContactListPage` 统一订阅 `DataLayer.users`，实时渲染真实头像与昵称；进入聊天页或消息变化时自动收集缺失资料的发送者（含当前用户与单聊对端）批量拉取并写回数据层；`ChatPage` 同步接入 `kit.theme` 主题令牌；
+     - `demo/src/chatService.ts`、`demo/src/MineScreen.tsx` 与 `demo/App.tsx` 在登录与保存个人资料时同步写回 `DataLayer.users`，确保聊天页、会话列表与通讯录即时刷新。
+  2. **补充定制化实拍截图与文档对比表格（`docs/images/custom/`、`docs/customization.md`）**：
+     - 在 iOS 模拟器上采集 4 张定制化效果实拍截图（`custom_01_theme_brand.png`、`custom_02_plus_actions.png`、`custom_03_slots.png`、`custom_04_custom_renderer.png`），均包含真实可见头像图片与中文昵称；
+     - 在 `docs/customization.md` 对应章节代码下方插入 GitHub 相对路径并排对比表格。
+  3. **测试与版本迭代（`__tests__/avatarProfile.test.tsx`）**：
+     - 新增真实头像渲染、失败回退与 `ChatPage` / `ConversationListPage` / `ContactListPage` 资料实时同步单元测试，Kit 与 Demo 全量 `typecheck` 与 Jest 测试均通过；同步迭代根包、`KitEngine.VERSION` 与 Demo 版本号至 `0.3.3`。
+
 ## [0.3.2] - 2026-12-21
 
 - **修改人**：dujiepeng

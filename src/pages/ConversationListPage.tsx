@@ -8,7 +8,7 @@
  * - 点击发出 conversation.tap；长按弹出快捷操作（置顶/取消置顶、标为已读、删除会话二次确认）并发出 conversation.longPress
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -20,7 +20,7 @@ import {
 import EmAvatar from '../components/EmAvatar';
 import EmSearchBar from '../components/EmSearchBar';
 import { KitEngine } from '../core/engine';
-import { Conversation, ConversationType, Message, MessageType } from '../core/models';
+import { Conversation, ConversationType, Message, MessageType, User } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
 import { Intents, Ops, SlotIds } from '../generated/catalog';
 import { EM_COLORS } from '../theme';
@@ -83,18 +83,66 @@ export default function ConversationListPage({
   const [conversations, setConversations] = useState<Conversation[]>(() =>
     dataLayer.getConversationList(),
   );
+  // 订阅用户资料缓存，单聊会话实时渲染真实昵称与头像
+  const [users, setUsers] = useState<Map<string, User>>(() => dataLayer.getUsers());
+  // 记录已触发过资料拉取的单聊对端 ID，避免重复请求
+  const requestedUserIdsRef = useRef<Set<string>>(new Set());
+  // 组件挂载状态引用（避免列表刷新取消在途资料请求）
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [keyword, setKeyword] = useState('');
 
   useEffect(() => {
-    return dataLayer.subscribeConversations(setConversations);
+    const unsubConvs = dataLayer.subscribeConversations(setConversations);
+    const unsubUsers = dataLayer.subscribeUsers(setUsers);
+    return () => {
+      unsubConvs();
+      unsubUsers();
+    };
   }, [dataLayer]);
 
-  /** 按关键词实时过滤会话（匹配会话名称、ID 或最新消息摘要） */
+  // 会话列表变化时自动补齐缺失资料的单聊对端用户昵称与头像
+  useEffect(() => {
+    const missingIds: string[] = [];
+    for (const conv of conversations) {
+      if (conv.type !== ConversationType.Single) continue;
+      const uid = conv.conversationId;
+      if (!uid || requestedUserIdsRef.current.has(uid)) continue;
+      const cached = dataLayer.getUser(uid);
+      if (!cached?.nickname && !cached?.avatarUrl) {
+        missingIds.push(uid);
+      }
+    }
+    if (missingIds.length === 0) return;
+    for (const uid of missingIds) {
+      requestedUserIdsRef.current.add(uid);
+    }
+    void kit
+      .fetchUserProfiles(missingIds)
+      .then((fetched) => {
+        if (mountedRef.current && fetched && fetched.length > 0) {
+          dataLayer.upsertUsers(fetched);
+        }
+      })
+      .catch(() => {
+        for (const uid of missingIds) {
+          requestedUserIdsRef.current.delete(uid);
+        }
+      });
+  }, [kit, dataLayer, conversations]);
+
+  /** 按关键词实时过滤会话（匹配会话名称、用户昵称、ID 或最新消息摘要） */
   const filteredConversations = useMemo(() => {
     const q = keyword.trim().toLowerCase();
     if (!q) return conversations;
     return conversations.filter((item) => {
-      const name = (item.name || item.conversationId).toLowerCase();
+      const peerUser = item.type === ConversationType.Single ? users.get(item.conversationId) : undefined;
+      const name = (item.name || peerUser?.nickname || item.conversationId).toLowerCase();
       const preview = formatMessagePreview(item.lastMessage).toLowerCase();
       return (
         name.includes(q) ||
@@ -102,7 +150,7 @@ export default function ConversationListPage({
         preview.includes(q)
       );
     });
-  }, [conversations, keyword]);
+  }, [conversations, users, keyword]);
 
   const handleTap = (item: Conversation) => {
     onSelectConversation?.(item);
@@ -221,6 +269,7 @@ export default function ConversationListPage({
       {/* 会话列表 */}
       <FlatList
         data={filteredConversations}
+        extraData={users}
         keyExtractor={(item) => `${item.type}:${item.conversationId}`}
         keyboardDismissMode="on-drag"
         ListEmptyComponent={
@@ -231,7 +280,10 @@ export default function ConversationListPage({
           </View>
         }
         renderItem={({ item }) => {
-          const title = item.name || item.conversationId;
+          const peerUser =
+            item.type === ConversationType.Single ? users.get(item.conversationId) : undefined;
+          const title = item.name || peerUser?.nickname || item.conversationId;
+          const avatarUrl = item.avatarUrl || peerUser?.avatarUrl;
           const badgeText = item.unreadCount > 99 ? '99+' : String(item.unreadCount);
           const trailingSlot = kit.renderSlot(SlotIds.conversationItemTrailing, item);
           const timeText = formatConversationTime(item.lastMessageAt || item.lastMessage?.timestamp);
@@ -243,14 +295,16 @@ export default function ConversationListPage({
               onPress={() => handleTap(item)}
               onLongPress={() => handleLongPress(item)}
             >
-              {/* 圆角彩色头像 */}
+              {/* 圆角彩色头像（有真实头像 URL 时优先展示图片） */}
               <EmAvatar
                 seed={item.conversationId}
                 name={title}
+                avatarUrl={avatarUrl}
                 isGroup={item.type === ConversationType.Group}
                 size={46}
                 borderRadius={11}
                 style={styles.avatar}
+                testID={`conv-avatar-${item.conversationId}`}
               />
 
               <View style={styles.content}>

@@ -622,6 +622,11 @@ export class DataLayer {
     return this._users.get(userId);
   }
 
+  /** 读取全部用户资料快照 */
+  getUsers(): Map<string, User> {
+    return new Map(this._users);
+  }
+
   // ---- 订阅 API ----
 
   subscribeConversations(cb: (convs: Conversation[]) => void): () => void {

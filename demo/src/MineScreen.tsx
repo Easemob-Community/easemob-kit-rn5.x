@@ -113,6 +113,7 @@ export default function MineScreen({
           <EmAvatar
             seed={profile.userId}
             name={profile.nickname || profile.userId}
+            avatarUrl={profile.avatarUrl || undefined}
             size={64}
             borderRadius={16}
             backgroundColor={EM_COLORS.brand}

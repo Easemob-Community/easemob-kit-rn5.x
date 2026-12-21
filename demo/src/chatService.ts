@@ -78,6 +78,18 @@ async function readErrorMessage(resp: Response, fallback: string): Promise<strin
   }
 }
 
+/** 将 Demo 侧用户资料同步写入 emkit 内存数据层，确保聊天页/会话列表/通讯录实时刷新 */
+function syncProfileToDataLayer(profile: DemoUserProfile): void {
+  if (!_dataLayer || !profile.userId) return;
+  _dataLayer.upsertUsers([
+    {
+      userId: profile.userId,
+      nickname: profile.nickname || profile.username || profile.userId,
+      avatarUrl: profile.avatarUrl || undefined,
+    },
+  ]);
+}
+
 /** 向 server-demo 发起标准登录并保存 sessionToken 与用户资料 */
 export async function loginToAppServer(
   username: string,
@@ -103,6 +115,7 @@ export async function loginToAppServer(
     signature: data.signature || '',
   };
   _currentProfile = profile;
+  syncProfileToDataLayer(profile);
   return { token: data.token, profile };
 }
 
@@ -153,10 +166,11 @@ export async function fetchMyProfile(): Promise<DemoUserProfile> {
   }
   const data = (await resp.json()) as DemoUserProfile;
   _currentProfile = data;
+  syncProfileToDataLayer(data);
   return data;
 }
 
-/** 修改当前用户的昵称与个人签名（PATCH /api/me） */
+/** 修改当前用户的昵称与个人签名（PATCH /api/me），并同步写回 emkit 数据层 */
 export async function updateMyProfile(patch: {
   nickname?: string;
   signature?: string;
@@ -179,6 +193,7 @@ export async function updateMyProfile(patch: {
   }
   const data = (await resp.json()) as DemoUserProfile;
   _currentProfile = data;
+  syncProfileToDataLayer(data);
   return data;
 }
 
@@ -425,6 +440,10 @@ export async function initDemoKit(passwordProvider: () => string): Promise<{
 /** 通过 emkit 登录并预拉取会话、联系人与群组 */
 export async function demoLogin(userId: string): Promise<void> {
   await loginKit(demoKit, userId);
+  // 登录后将当前用户资料写回数据层（防止切换账号 clear() 后丢失本人昵称与头像）
+  if (_currentProfile) {
+    syncProfileToDataLayer(_currentProfile);
+  }
   await Promise.allSettled([
     demoKit.run(Ops.conversationLoadList, {}),
     demoKit.run(Ops.contactLoadList, undefined as unknown as void),

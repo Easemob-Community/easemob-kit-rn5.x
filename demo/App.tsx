@@ -214,6 +214,14 @@ export default function App(): React.ReactElement {
             passwordRef.current = pwd;
           }}
           onAuthSuccess={(nextProfile) => {
+            // 登录成功后同步写入数据层用户资料缓存
+            dataLayerRef.current?.upsertUsers([
+              {
+                userId: nextProfile.userId,
+                nickname: nextProfile.nickname || nextProfile.username || nextProfile.userId,
+                avatarUrl: nextProfile.avatarUrl || undefined,
+              },
+            ]);
             setProfile(nextProfile);
           }}
         />
@@ -430,7 +438,17 @@ export default function App(): React.ReactElement {
               {activeTab === 'mine' && (
                 <MineScreen
                   profile={profile}
-                  onProfileChange={setProfile}
+                  onProfileChange={(nextProfile) => {
+                    // 编辑保存个人资料后同步写入数据层，确保聊天页/会话列表实时刷新
+                    dataLayer.upsertUsers([
+                      {
+                        userId: nextProfile.userId,
+                        nickname: nextProfile.nickname || nextProfile.username || nextProfile.userId,
+                        avatarUrl: nextProfile.avatarUrl || undefined,
+                      },
+                    ]);
+                    setProfile(nextProfile);
+                  }}
                   onConfirmLogout={handleLogout}
                 />
               )}

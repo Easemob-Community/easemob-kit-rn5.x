@@ -47,13 +47,14 @@ import {
   VideoOverlayState,
   VoiceMessageBubble,
 } from '../components/RichMessageBubbles';
-import { KitEngine } from '../core/engine';
+import { KitEngine, KitThemeTokens } from '../core/engine';
 import {
   ConversationType,
   Message,
   MessageDirection,
   MessageStatus,
   MessageType,
+  User,
 } from '../core/models';
 import { DataLayer } from '../data/DataLayer';
 import {
@@ -133,7 +134,7 @@ function resolveVideoOverlayState(
   return 'needDownload';
 }
 
-/** 默认消息体内容渲染（覆盖 7 种一期消息类型，富媒体对齐微信风格并支持上传/下载双进度） */
+/** 默认消息体内容渲染（覆盖 7 种一期消息类型，富媒体对齐微信风格并支持上传/下载双进度与主题色） */
 function renderDefaultMessageBody(
   msg: Message,
   isSelf: boolean,
@@ -142,9 +143,12 @@ function renderDefaultMessageBody(
     isDownloaded: boolean;
     uploadProgress?: number;
     downloadProgress?: number;
+    theme: Readonly<KitThemeTokens>;
   },
 ): React.ReactElement {
-  const textStyle = isSelf ? styles.bubbleTextSelf : styles.bubbleTextPeer;
+  const textStyle = isSelf
+    ? [styles.bubbleTextSelf, { color: opts.theme.bubbleSelfText }]
+    : [styles.bubbleTextPeer, { color: opts.theme.bubblePeerText }];
   const subStyle = isSelf ? styles.bubbleSubSelf : styles.bubbleSubPeer;
   switch (msg.type) {
     case MessageType.Image:
@@ -248,6 +252,18 @@ export default function ChatPage({
     [dataLayer, conversationType, conversationId],
   );
   const [messages, setMessages] = useState<Message[]>(() => dataLayer.getMessageWindow(convKey));
+  // 订阅内存数据层用户资料缓存（用于实时渲染真实头像与昵称）
+  const [users, setUsers] = useState<Map<string, User>>(() => dataLayer.getUsers());
+  // 记录已触发过资料拉取的 userId，避免消息列表刷新时重复请求
+  const requestedUserIdsRef = useRef<Set<string>>(new Set());
+  // 组件挂载状态引用（仅在组件卸载时置为 false，避免 messages 刷新取消在途资料请求）
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [draft, setDraft] = useState('');
   const [voiceMode, setVoiceMode] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -364,10 +380,11 @@ export default function ChatPage({
     }
   }, [highlightedMsgId, messages]);
 
-  // 进入聊天页时订阅消息窗口、标记会话已打开、加载历史与清零未读
+  // 进入聊天页时订阅消息窗口与用户资料缓存、标记会话已打开、加载历史与清零未读
   useEffect(() => {
     dataLayer.setOpenConversation(convKey);
     const unsub = dataLayer.subscribeMessages(convKey, setMessages);
+    const unsubUsers = dataLayer.subscribeUsers(setUsers);
 
     if (kit.hasOp(Ops.messageLoadHistory.name)) {
       void kit
@@ -405,11 +422,58 @@ export default function ChatPage({
 
     return () => {
       unsub();
+      unsubUsers();
       if (dataLayer.openConvKey === convKey) {
         dataLayer.setOpenConversation(null);
       }
     };
   }, [kit, dataLayer, convKey, conversationId, conversationType]);
+
+  // 进入聊天页或消息变化时，自动收集缺失资料的 senderId（含自己与单聊对端）批量拉取并写回数据层
+  useEffect(() => {
+    const candidateIds = new Set<string>();
+    // 始终包含当前登录用户（渲染己方头像与昵称）
+    if (currentUserId) candidateIds.add(currentUserId);
+    // 单聊时包含对端用户 ID
+    if (conversationType === ConversationType.Single && conversationId) {
+      candidateIds.add(conversationId);
+    }
+    // 收集当前窗口内所有消息发送者 ID
+    for (const msg of messages) {
+      if (msg.from) candidateIds.add(msg.from);
+    }
+
+    // 过滤出尚未缓存完整资料（昵称与头像均缺失）且尚未发起过拉取的用户
+    const missingIds: string[] = [];
+    for (const uid of candidateIds) {
+      if (requestedUserIdsRef.current.has(uid)) continue;
+      const cached = dataLayer.getUser(uid);
+      if (!cached?.nickname && !cached?.avatarUrl) {
+        missingIds.push(uid);
+      }
+    }
+    if (missingIds.length === 0) return;
+
+    // 标记为已请求，避免并发重复触发
+    for (const uid of missingIds) {
+      requestedUserIdsRef.current.add(uid);
+    }
+
+    const groupId = conversationType === ConversationType.Group ? conversationId : undefined;
+    void kit
+      .fetchUserProfiles(missingIds, groupId)
+      .then((fetched) => {
+        if (mountedRef.current && fetched && fetched.length > 0) {
+          dataLayer.upsertUsers(fetched);
+        }
+      })
+      .catch(() => {
+        // 拉取失败时移除标记，允许后续再次重试
+        for (const uid of missingIds) {
+          requestedUserIdsRef.current.delete(uid);
+        }
+      });
+  }, [kit, dataLayer, conversationId, conversationType, currentUserId, messages]);
 
   /** 收起键盘、加号面板、表情面板与长按菜单 */
   const dismissOverlays = () => {
@@ -717,16 +781,25 @@ export default function ChatPage({
 
   const hasDraft = draft.trim().length > 0;
   const selectedCount = Object.keys(selectedIds).length;
+  // 读取当前生效的主题令牌（支持第 1 档品牌换肤与气泡圆角覆写）
+  const theme = kit.theme;
+  // 解析聊天页顶部标题：显式 title 优先，其次单聊取对方昵称、群聊取群名，最后回退 conversationId
+  const resolvedTitle =
+    title ||
+    (conversationType === ConversationType.Single
+      ? users.get(conversationId)?.nickname
+      : dataLayer.getGroup(conversationId)?.name) ||
+    conversationId;
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={[styles.container, { backgroundColor: theme.backgroundColor }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       testID="chat-page"
     >
       {/* 统一零依赖顶部导航栏（深色 < 返回箭头 + 居中标题 + 右侧三点更多图标） */}
       <EmNavBar
-        title={title || conversationId}
+        title={resolvedTitle}
         onBack={onBack}
         backTestID="chat-back-btn"
         showHeader={showHeader}
@@ -756,6 +829,7 @@ export default function ChatPage({
         <FlatList
           ref={listRef}
           data={messages}
+          extraData={users}
           keyExtractor={(item) => item.messageId || item.localId}
           contentContainerStyle={styles.listContent}
           keyboardDismissMode="on-drag"
@@ -779,11 +853,16 @@ export default function ChatPage({
                 isDownloaded: Boolean(downloadedIds[item.messageId]),
                 uploadProgress: itemUploadProgress,
                 downloadProgress: downloadProgressMap[item.messageId],
+                theme,
               });
             const customEl = customRenderer?.({ engine: kit }, item, defaultBubble);
             const contentEl = customEl ?? defaultBubble();
             const frameless = isFramelessBubble(item, Boolean(customEl));
+            // 从内存数据层实时解析发送者昵称与头像（无资料时回退 senderId）
             const senderId = isSelf ? currentUserId : item.from || conversationId;
+            const senderUser = users.get(senderId);
+            const senderName = senderUser?.nickname || senderId;
+            const senderAvatarUrl = senderUser?.avatarUrl;
 
             return (
               <View>
@@ -828,18 +907,22 @@ export default function ChatPage({
                     >
                       <EmAvatar
                         seed={senderId}
-                        name={senderId}
+                        name={senderName}
+                        avatarUrl={senderAvatarUrl}
                         size={36}
                         borderRadius={9}
                         style={styles.avatarLeft}
+                        testID={`msg-avatar-peer-${item.messageId}`}
                       />
                     </TouchableOpacity>
                   )}
 
                   <View style={[styles.msgCol, isSelf && styles.msgColSelf]}>
-                    {/* 群聊对方显示发送者 ID */}
+                    {/* 群聊对方显示发送者昵称（实时解析自 DataLayer.users） */}
                     {!isSelf && conversationType === ConversationType.Group && (
-                      <Text style={styles.senderName}>{senderId}</Text>
+                      <Text style={styles.senderName} testID={`msg-sender-name-${item.messageId}`}>
+                        {senderName}
+                      </Text>
                     )}
 
                     {kit.renderSlot(SlotIds.messageBubbleTop, item)}
@@ -849,7 +932,19 @@ export default function ChatPage({
                       style={
                         frameless
                           ? styles.bubbleFrameless
-                          : [styles.bubble, isSelf ? styles.bubbleSelf : styles.bubblePeer]
+                          : [
+                              styles.bubble,
+                              { borderRadius: theme.bubbleRadius },
+                              isSelf
+                                ? [styles.bubbleSelf, { backgroundColor: theme.bubbleSelfBg }]
+                                : [
+                                    styles.bubblePeer,
+                                    {
+                                      backgroundColor: theme.bubblePeerBg,
+                                      borderColor: theme.borderColor,
+                                    },
+                                  ],
+                            ]
                       }
                       testID={`msg-bubble-${item.messageId}`}
                       onPress={() => {
@@ -889,11 +984,13 @@ export default function ChatPage({
                   {isSelf && (
                     <EmAvatar
                       seed={senderId}
-                      name={senderId}
+                      name={senderName}
+                      avatarUrl={senderAvatarUrl}
                       size={36}
                       borderRadius={9}
-                      backgroundColor={EM_COLORS.brand}
+                      backgroundColor={theme.primaryColor}
                       style={styles.avatarRight}
+                      testID={`msg-avatar-self-${item.messageId}`}
                     />
                   )}
                 </View>
@@ -1049,7 +1146,7 @@ export default function ChatPage({
 
         {hasDraft ? (
           <TouchableOpacity
-            style={styles.sendBtn}
+            style={[styles.sendBtn, { backgroundColor: theme.primaryColor }]}
             testID="chat-send-btn"
             onPress={() => void handleSendText()}
           >
